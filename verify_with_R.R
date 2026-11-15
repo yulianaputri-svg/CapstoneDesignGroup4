@@ -1,0 +1,16 @@
+# TC-08 / U-07: independent reference values in R for the demo dataset (after cleaning export).
+# Usage: export "Cleaned dataset (CSV)" from SwiftStat, then: Rscript verify_with_R.R swiftstat_cleaned.csv
+args <- commandArgs(trailingOnly = TRUE); d <- read.csv(args[1], na.strings = c("", "NA"))
+d$programme <- factor(d$programme); d$batch <- factor(d$batch)
+print(cor.test(d$study_hours, d$gpa, method = "pearson"))
+print(cor.test(d$study_hours, d$gpa, method = "spearman", exact = FALSE))
+print(cor.test(d$study_hours, d$gpa, method = "kendall", exact = FALSE))
+print(t.test(satisfaction ~ programme, data = d, var.equal = FALSE))
+print(wilcox.test(satisfaction ~ programme, data = d, exact = FALSE, correct = TRUE))
+print(summary(aov(study_hours ~ batch, data = d)))
+print(oneway.test(study_hours ~ batch, data = d, var.equal = FALSE))
+print(kruskal.test(study_hours ~ batch, data = d))
+print(chisq.test(table(d$main_tool, d$uses_ai_help), correct = FALSE))
+print(summary(lm(gpa ~ study_hours + satisfaction, data = d)))
+print(shapiro.test(d$study_hours))
+if (requireNamespace("car", quietly = TRUE)) print(car::leveneTest(study_hours ~ batch, data = d, center = median))
