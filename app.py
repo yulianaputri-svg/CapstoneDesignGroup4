@@ -2,7 +2,7 @@
 
 Deploy: put this app.py and requirements.txt in a GitHub repo, then create the app on
 share.streamlit.io with main file app.py. Run locally: streamlit run app.py
-Core build: f9dabc97c59b
+Core build: dd7cfc96da58
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ report must keep them in the "pending" state until the evidence exists.
 """
 
 APP_NAME = "SwiftStat"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.2"
 
 # ---------------------------------------------------------------- envelope (D-04)
 MAX_FILE_MB = 5
@@ -528,17 +528,25 @@ class Issue:
 
 
 def levenshtein(a: str, b: str) -> int:
+    """Optimal-string-alignment distance: insert, delete, substitute, or swap two adjacent letters = 1 edit.
+    (v0.5.1: adjacent transpositions such as 'Pyhton' -> 'Python' now count as one edit; finding TC-04.)"""
     if a == b:
         return 0
     if abs(len(a) - len(b)) > 1:
         return 2
-    prev = list(range(len(b) + 1))
-    for i, ca in enumerate(a, 1):
-        cur = [i]
-        for j, cb in enumerate(b, 1):
-            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
-        prev = cur
-    return prev[-1]
+    la, lb = len(a), len(b)
+    d = [[0] * (lb + 1) for _ in range(la + 1)]
+    for i in range(la + 1):
+        d[i][0] = i
+    for j in range(lb + 1):
+        d[0][j] = j
+    for i in range(1, la + 1):
+        for j in range(1, lb + 1):
+            cost = a[i - 1] != b[j - 1]
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[la][lb]
 
 
 def _digit_only_diff(a: str, b: str) -> bool:
@@ -1031,7 +1039,7 @@ def welch_t(y, g, alpha=0.05) -> Result:
                   "t", float(t), float(p), n1 + n2, df=f"{dfw:.2f}", effect_name="Cohen's d (pooled SD)",
                   effect=float(d), effect_label=label_d(d), ci=(float(diff - tc * se), float(diff + tc * se)),
                   ci_label=f"{1 - alpha:.0%} CI of mean difference ({lv[0]} − {lv[1]})",
-                  table=group_table(y, g), extra={"mean_diff": float(diff), "levels": lv},
+                  table=group_table(y, g), extra={"mean_diff": float(diff), "levels": lv, "df_exact": float(dfw)},
                   formula="t = (x̄₁ − x̄₂) / √(s₁²/n₁ + s₂²/n₂); Welch–Satterthwaite df",
                   reference="Welch (1947); Delacre, Lakens & Leys (2017)",
                   r_equivalent="t.test(y ~ g, var.equal = FALSE)", n_excluded=excl)
@@ -1136,7 +1144,7 @@ def welch_anova(y, g, alpha=0.05) -> Result:
     return Result("Welch ANOVA", "Welch F-test (unequal variances)",
                   "Are the MEAN values equal across all groups (variances allowed to differ)?",
                   "F", float(f), float(p), int(n_i.sum()), df=f"{k - 1}, {df2:.2f}", effect_name="η² (descriptive)",
-                  effect=float(e2), effect_label=label_eta(e2), table=group_table(y, g), extra={"levels": lv},
+                  effect=float(e2), effect_label=label_eta(e2), table=group_table(y, g), extra={"levels": lv, "df_exact": (k - 1, float(df2))},
                   formula="F* = Σwᵢ(x̄ᵢ − x̄w)²/(k−1) ÷ [1 + 2(k−2)/(k²−1) Σ(1−wᵢ/W)²/(nᵢ−1)], wᵢ = nᵢ/sᵢ²",
                   reference="Welch (1951); Delacre et al. (2019) Int. Rev. Soc. Psych. 32(1)",
                   r_equivalent="oneway.test(y ~ g, var.equal = FALSE)", n_excluded=excl)
@@ -2427,6 +2435,39 @@ def scan(td: pd.DataFrame, types: dict, max_pairs: int = 400) -> pd.DataFrame:
     "ui_text": r'''"""User-interface text. Each entry: (English, Indonesian, Malay, Chinese, Japanese, Spanish)."""
 
 UI = {
+    # ---------------------------------------------------------------- v0.6 interface
+    "nav_tools": ("Tools", "Alat bantu", "Alatan", "工具", "ツール", "Herramientas"),
+    "settings": ("Settings", "Pengaturan", "Tetapan", "设置", "設定", "Ajustes"),
+    "dataset_card": ("Active dataset", "Dataset aktif", "Set data aktif", "当前数据集", "使用中のデータ", "Datos activos"),
+    "no_file": ("No dataset loaded yet", "Belum ada dataset", "Belum ada set data", "尚未加载数据", "データ未読み込み", "Aún no hay datos"),
+    "hero_eyebrow": ("Guided statistics for students", "Statistik terpandu untuk mahasiswa", "Statistik berpandu untuk pelajar", "面向学生的引导式统计", "学生のためのガイド付き統計", "Estadística guiada para estudiantes"),
+    "hero_title": ("Statistics that guide you.<br>Results you can defend.", "Statistik yang memandu.<br>Hasil yang bisa dipertanggungjawabkan.",
+                   "Statistik yang membimbing.<br>Hasil yang boleh dipertahankan.", "引导你的统计，<br>经得起推敲的结果。", "あなたを導く統計。<br>説明できる結果。",
+                   "Estadística que te guía.<br>Resultados que puedes defender."),
+    "f1_t": ("Clean data, with your consent", "Data bersih, dengan persetujuanmu", "Data bersih, dengan persetujuan anda", "经你同意的数据清理", "同意に基づくデータ整備", "Datos limpios, con tu consentimiento"),
+    "f1_d": ("Issues found automatically; every fix previewed and logged.", "Masalah terdeteksi otomatis; setiap perbaikan ada pratinjau dan tercatat.",
+             "Isu dikesan automatik; setiap pembetulan dipratonton dan direkod.", "自动发现问题；每项修改都可预览并记录。", "問題を自動検出。修正はすべてプレビューと記録付き。",
+             "Problemas detectados automáticamente; cada cambio se previsualiza y registra."),
+    "f2_t": ("The right test, explained", "Uji yang tepat, dengan alasannya", "Ujian yang tepat, dengan sebabnya", "合适的检验，附带理由", "適切な検定とその理由", "La prueba correcta, explicada"),
+    "f2_d": ("Decision path, assumption checks and a warning when a test changes your question.",
+             "Jalur keputusan, cek asumsi, dan peringatan bila uji mengubah pertanyaanmu.",
+             "Laluan keputusan, semakan andaian dan amaran jika ujian mengubah soalan anda.",
+             "决策路径、假设检验，以及检验改变研究问题时的提醒。", "判断経路、前提条件のチェック、問いが変わる場合の警告。",
+             "Ruta de decisión, supuestos verificados y aviso cuando la prueba cambia tu pregunta."),
+    "f3_t": ("Results you can report", "Hasil siap dilaporkan", "Hasil sedia dilaporkan", "可直接写入报告的结果", "そのまま報告できる結果", "Resultados listos para informar"),
+    "f3_d": ("Plain-language explanation, APA sentence, results paragraph and a PDF report.",
+             "Penjelasan bahasa sederhana, kalimat APA, paragraf hasil, dan laporan PDF.",
+             "Penerangan bahasa mudah, ayat APA, perenggan hasil dan laporan PDF.",
+             "通俗解释、APA 句子、结果段落和 PDF 报告。", "平易な説明、APA 形式の文、結果の段落、PDF レポート。",
+             "Explicación sencilla, frase APA, párrafo de resultados e informe PDF."),
+    "f4_t": ("Private and free", "Privat dan gratis", "Peribadi dan percuma", "私密且免费", "プライベートで無料", "Privado y gratis"),
+    "f4_d": ("Session-only processing. No account, no storage, Rp 0.", "Data hanya diproses selama sesi. Tanpa akun, tanpa penyimpanan, Rp 0.",
+             "Data hanya diproses semasa sesi. Tanpa akaun, tanpa simpanan, Rp 0.", "仅在会话中处理数据。无需账号，不存储，免费。",
+             "セッション中のみ処理。アカウント不要・保存なし・無料。", "Procesamiento solo durante la sesión. Sin cuenta ni almacenamiento, gratis."),
+    "start_title": ("Start your analysis", "Mulai analisis", "Mulakan analisis", "开始分析", "分析を始める", "Comienza tu análisis"),
+    "file_options": ("File options", "Opsi file", "Pilihan fail", "文件选项", "ファイル設定", "Opciones del archivo"),
+    "preview": ("Preview (first 30 rows)", "Pratinjau (30 baris pertama)", "Pratonton (30 baris pertama)", "预览（前 30 行）", "プレビュー（先頭30行）", "Vista previa (30 primeras filas)"),
+    "progress_lbl": ("Your progress", "Progres kamu", "Kemajuan anda", "你的进度", "進捗", "Tu progreso"),
     # ---------------------------------------------------------------- sidebar / global
     "tagline_short": ("From raw dataset to an explained, reportable result.", "Dari dataset mentah sampai hasil yang dijelaskan dan siap dilaporkan.",
                       "Daripada set data mentah kepada keputusan yang diterangkan dan sedia dilaporkan.", "从原始数据到有解释、可报告的结果。",
@@ -2466,6 +2507,13 @@ UI = {
     "need_upload": ("Upload a file first.", "Upload file terlebih dahulu.", "Muat naik fail dahulu.", "请先上传文件。", "まずファイルをアップロードしてください。", "Primero suba un archivo."),
     "need_types": ("Confirm variable types first (step 2).", "Konfirmasi tipe variabel dulu (langkah 2).", "Sahkan jenis pemboleh ubah dahulu (langkah 2).",
                    "请先确认变量类型（第 2 步）。", "先に変数の型を確定してください（ステップ 2）。", "Primero confirme los tipos de variable (paso 2)."),
+    "go_upload": ("Go to Upload", "Ke langkah Upload", "Ke langkah Muat naik", "前往上传", "アップロードへ", "Ir a Subir"),
+    "go_variables": ("Go to step 2: Variables", "Ke langkah 2: Variabel", "Ke langkah 2: Pemboleh ubah", "前往第 2 步：变量", "ステップ 2：変数へ", "Ir al paso 2: Variables"),
+    "nav_back": ("Back", "Kembali", "Kembali", "上一步", "戻る", "Atrás"),
+    "nav_next": ("Next: {step}", "Berikutnya: {step}", "Seterusnya: {step}", "下一步：{step}", "次へ：{step}", "Siguiente: {step}"),
+    "upload_limit": ("CSV or XLSX · max 5 MB · up to 10,000 rows × 50 columns", "CSV atau XLSX · maks 5 MB · hingga 10.000 baris × 50 kolom",
+                     "CSV atau XLSX · maks 5 MB · sehingga 10,000 baris × 50 lajur", "CSV 或 XLSX · 最大 5 MB · 最多 10,000 行 × 50 列",
+                     "CSV または XLSX · 最大 5 MB · 最大 10,000 行 × 50 列", "CSV o XLSX · máx. 5 MB · hasta 10.000 filas × 50 columnas"),
     "yes": ("Yes", "Ya", "Ya", "是", "はい", "Sí"),
     "no": ("No", "Tidak", "Tidak", "否", "いいえ", "No"),
     "auto": ("Auto-detect", "Deteksi otomatis", "Kesan automatik", "自动检测", "自動検出", "Detección automática"),
@@ -2491,7 +2539,7 @@ UI = {
                   "Suba datos → confirme tipos de variable → corrija problemas con su aprobación → obtenga una prueba recomendada con supuestos verificados → lea una explicación sencilla → descargue el informe."),
     "chip_1": ("No coding", "Tanpa coding", "Tanpa pengekodan", "无需编程", "コード不要", "Sin programar"),
     "chip_2": ("Every step explained", "Setiap langkah dijelaskan", "Setiap langkah diterangkan", "每一步都有解释", "全ステップに説明", "Cada paso explicado"),
-    "chip_3": ("Checked against R", "Dicek terhadap R", "Disemak dengan R", "与 R 对照验证", "R と照合", "Verificado con R"),
+    "chip_3": ("Verified statistics", "Statistik terverifikasi", "Statistik disahkan", "经过验证的统计", "検証済みの統計", "Estadística verificada"),
     "chip_4": ("Free · private", "Gratis · privat", "Percuma · peribadi", "免费 · 私密", "無料 · プライベート", "Gratis · privado"),
     "privacy_title": ("Privacy notice.", "Pemberitahuan privasi.", "Notis privasi.", "隐私声明。", "プライバシー通知。", "Aviso de privacidad."),
     "privacy_text": ("Your file is processed only for this session. It is never written to disk or sent to other services, and it is removed when you close the tab, press Clear my data, or after {m} minutes of inactivity. Do not upload names, phone numbers, student IDs or other personal data unless you are authorised to.",
@@ -2958,7 +3006,7 @@ GLOSSARY = {
 ''',
 }
 _SWIFTSTAT_ORDER = ['config', 'i18n', 'io', 'types', 'quality', 'assumptions', 'methods', 'recommend', 'explain', 'report', 'sample', 'reliability', 'power', 'insights', 'ui_text']
-_SWIFTSTAT_BUILD = "f9dabc97c59b"
+_SWIFTSTAT_BUILD = "dd7cfc96da58"
 
 
 def _install_swiftstat_core():
@@ -2983,6 +3031,7 @@ def _install_swiftstat_core():
 _install_swiftstat_core()
 
 # ======================================================================= application
+import re
 import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -3010,18 +3059,28 @@ from swiftstat_core.report import build_pdf
 from swiftstat_core.sample import SEEDED_ISSUES, sample_csv_bytes
 from swiftstat_core.ui_text import CHECKS, GLOSSARY, QUESTIONS, STATUS, TARGETS, THEME_NAMES, TYPE_NAMES, UI
 
-st.set_page_config(page_title="SwiftStat", page_icon="📊", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(
+    page_title="SwiftStat · Guided, transparent statistics",
+    page_icon=":material/query_stats:",
+    layout="wide",
+    initial_sidebar_state="expanded",
+    menu_items={
+        "About": "**SwiftStat " + C.APP_VERSION + "** — guided, transparent statistical analysis for students. "
+                 "Capstone Design Group 4, Industrial Engineering, President University. "
+                 "Your data stays in this session only and is never stored or shared.",
+        "Get help": None,
+        "Report a bug": None,
+    },
+)
 
 LANG_KEYS = list(LANGS.keys())
 STEP_KEYS = ["upload", "variables", "quality", "explore", "reliability", "insights", "analyse", "report",
              "samplesize", "guide", "privacy"]
-STEP_ICONS = {"upload": "1", "variables": "2", "quality": "3", "explore": "4", "reliability": "5", "insights": "6",
-              "analyse": "7", "report": "8", "samplesize": "🧮", "guide": "📘", "privacy": "🔒"}
 
 THEMES = {
     "ocean": {"accent": "#1F6FEB", "deep": "#14213D", "palette": ["#1F6FEB", "#F28C28", "#14213D", "#7FB3FF", "#C2410C", "#5B6B8C"]},
     "sage": {"accent": "#4F7A68", "deep": "#26372F", "palette": ["#4F7A68", "#D9A441", "#26372F", "#9CC0AE", "#A0522D", "#6E7F76"]},
-    "sunset": {"accent": "#E8590C", "deep": "#5F0F40", "palette": ["#E8590C", "#5F0F40", "#F4A259", "#9A031E", "#2A9D8F", "#7A5C61"]},
+    "sunset": {"accent": "#C2410C", "deep": "#5F0F40", "palette": ["#E8590C", "#5F0F40", "#F4A259", "#9A031E", "#2A9D8F", "#7A5C61"]},
     "grape": {"accent": "#7048E8", "deep": "#2B1B5A", "palette": ["#7048E8", "#F59F00", "#2B1B5A", "#B197FC", "#E8590C", "#5C5F66"]},
     "contrast": {"accent": "#0B57D0", "deep": "#000000", "palette": ["#0B57D0", "#B3261E", "#000000", "#146C2E", "#7D5260", "#5F6368"]},
 }
@@ -3094,12 +3153,42 @@ def show_df(df, **kw):
 
 
 def show_fig(fig, key=None):
-    fig.update_layout(template=PLOT_TEMPLATE, colorway=TH["palette"], margin=dict(t=30, l=10, r=10, b=10),
-                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
+    grid = "#2A313C" if DARK else "#EDF1F6"
+    fig.update_layout(template=PLOT_TEMPLATE, colorway=TH["palette"], margin=dict(t=36, l=14, r=14, b=14),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                      font=dict(family='"Segoe UI Variable Text","Segoe UI",-apple-system,"Helvetica Neue",Roboto,Arial,sans-serif', size=13),
+                      hoverlabel=dict(font_size=12), legend=dict(bgcolor="rgba(0,0,0,0)"))
+    fig.update_xaxes(gridcolor=grid, zeroline=False, linecolor=grid)
+    fig.update_yaxes(gridcolor=grid, zeroline=False, linecolor=grid)
     try:
         st.plotly_chart(fig, width="stretch", key=key)
     except Exception:
         st.plotly_chart(fig, key=key)
+
+
+def metric(where, *a, **k):
+    """Metric without the trend arrow (deltas here are notes, not changes)."""
+    try:
+        return where.metric(*a, delta_arrow="off", **k)
+    except TypeError:
+        return where.metric(*a, **k)
+
+
+def button_row(n: int):
+    """A left-aligned row of buttons (falls back to columns on older Streamlit)."""
+    try:
+        row = st.container(horizontal=True, gap="small")
+        return [row] * n
+    except TypeError:
+        return st.columns(n)
+
+
+def dl(where, key: str, data, fname: str, **kw):
+    """Download button with a consistent label and icon."""
+    try:
+        return where.download_button(t(key), data, fname, icon=":material/download:", **kw)
+    except TypeError:
+        return where.download_button(t(key), data, fname, **kw)
 
 
 @contextmanager
@@ -3135,17 +3224,42 @@ def card(html: str, kind: str = ""):
 
 
 def step_header(n: int | None, title: str, sub: str | None = None):
-    if n:
-        st.markdown(f"<div class='ss-step'>{t('step_of', n=n, total=8)}</div>", unsafe_allow_html=True)
-    st.header(title)
-    if sub:
-        st.caption(sub)
+    eb = t("step_of", n=n, total=8) if n else t("nav_tools")
+    st.markdown(f"<div class='ss-eyebrow'>{eb}</div><h2 class='ss-title'>{title}</h2>"
+                + (f"<div class='ss-sub'>{sub}</div>" if sub else "") + "<div class='ss-rule'></div>", unsafe_allow_html=True)
+
+
+def need_upload():
+    if ss.raw is None:
+        st.info(t("need_upload"))
+        if st.button(t("go_upload"), type="primary", icon=":material/upload_file:", key=f"go_up_{ss.step}"):
+            go_to("upload")
+        st.stop()
 
 
 def need_types():
+    need_upload()
     if not ss.types_confirmed:
         st.info(t("need_types"))
+        if st.button(t("go_variables"), type="primary", icon=":material/tune:", key=f"go_vars_{ss.step}"):
+            go_to("variables")
         st.stop()
+
+
+def step_footer():
+    """Back / Next buttons at the end of every workflow step, so the guided flow never dead-ends."""
+    if ss.step not in WORKFLOW or ss.step == "upload":
+        return
+    i = WORKFLOW.index(ss.step)
+    st.markdown("<div class='ss-rule' style='margin-top:2rem'></div>", unsafe_allow_html=True)
+    c1, _, c3 = st.columns([1, 2, 1.4])
+    if c1.button(t("nav_back"), icon=":material/arrow_back:", key="foot_back", use_container_width=True):
+        go_to(WORKFLOW[i - 1])
+    if i < len(WORKFLOW) - 1:
+        nxt = WORKFLOW[i + 1]
+        if c3.button(t("nav_next", step=t("nav_" + nxt)), type="primary", icon=":material/arrow_forward:",
+                     key="foot_next", use_container_width=True):
+            go_to(nxt)
 
 
 def go_to(step: str):
@@ -3158,86 +3272,251 @@ def check_rows(checks):
                           t("col_status"): pick(STATUS, c.status), t("col_evidence"): c.detail} for c in checks])
 
 
-# ============================================================== style
+# ============================================================== style (v0.6 interface)
+WORKFLOW = STEP_KEYS[:8]
+TOOLS = STEP_KEYS[8:]
+SURF = "#14181F" if DARK else "#FFFFFF"
+BG = "#0E1116" if DARK else "#F7F8FA"
+INK = "#E7EAEE" if DARK else "#111827"
+MUTED = "#98A2B3" if DARK else "#5F6B7A"
+LINE = "#262C36" if DARK else "#E4E7EC"
+FONT = ('"Segoe UI Variable Text","Segoe UI",-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",'
+        'Inter,Roboto,"Noto Sans",Arial,sans-serif')
+FONT_D = ('"Segoe UI Variable Display","Segoe UI",-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",'
+          'Inter,Roboto,"Noto Sans",Arial,sans-serif')
+MONO = '"JetBrains Mono","Cascadia Code","SF Mono",Consolas,"Roboto Mono",monospace'
+
 st.markdown(f"""
 <style>
-:root {{ --accent:{TH['accent']}; --deep:{TH['deep']}; }}
-.block-container {{ padding-top: 1.4rem; max-width: 1280px; }}
-.ss-hero {{ background: linear-gradient(120deg, var(--deep) 0%, var(--accent) 100%); color: #fff; padding: 24px 28px;
-           border-radius: 18px; margin-bottom: 14px; }}
-.ss-hero h1 {{ color:#fff; margin:0; font-size: 2.1rem; }}
-.ss-hero p {{ margin: 6px 0 0 0; opacity: .92; color:#fff; }}
-.ss-hero .chips span {{ display:inline-block; margin:10px 8px 0 0; padding:3px 12px; border-radius:999px;
-           background: rgba(255,255,255,.16); font-size:.85rem; color:#fff; }}
-.ss-card {{ background: color-mix(in srgb, var(--accent) 7%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-           border-radius: 12px; padding: 14px 16px; margin: 6px 0 10px 0; }}
-.ss-card.warn {{ background: rgba(242,140,40,.12); border-color: rgba(242,140,40,.45); }}
-.ss-card.bad {{ background: rgba(207,34,46,.10); border-color: rgba(207,34,46,.40); }}
-.ss-card.ok {{ background: rgba(26,127,55,.10); border-color: rgba(26,127,55,.40); }}
-.ss-pill {{ display:inline-block; padding:2px 10px; border-radius:999px; font-size:.78rem; font-weight:600; margin-right:6px; }}
-.ss-pill.ok {{ background: rgba(26,127,55,.16); color:#1A7F37; }} .ss-pill.bad {{ background: rgba(207,34,46,.14); color:#CF222E; }}
-.ss-pill.na {{ background: rgba(128,128,128,.18); }} .ss-pill.rev {{ background: rgba(242,140,40,.18); color:#9A6700; }}
-.ss-step {{ font-size:.78rem; text-transform:uppercase; letter-spacing:.07em; opacity:.7; }}
-.ss-big {{ font-size: 2.2rem; font-weight: 700; color: var(--accent); line-height: 1.1; }}
-.stButton > button[kind="primary"], .stDownloadButton > button[kind="primary"] {{ background: var(--accent); border-color: var(--accent); }}
-.stButton > button[kind="primary"]:hover {{ filter: brightness(1.08); border-color: var(--accent); }}
-section[data-testid="stSidebar"] .ss-brand {{ font-size: 1.45rem; font-weight: 800; color: var(--accent); }}
+:root {{ --accent:{TH['accent']}; --deep:{TH['deep']}; --surf:{SURF}; --bg:{BG}; --ink:{INK}; --muted:{MUTED}; --line:{LINE};
+        --font:{FONT}; --font-d:{FONT_D}; --mono:{MONO}; --r:10px; --r-sm:8px;
+        --soft: color-mix(in srgb, var(--ink) 3.5%, var(--surf));
+        --shadow: 0 1px 2px rgba(16,24,40,.04); }}
+/* ---------- canvas & type ---------- */
+.stApp {{ background: var(--bg); color: var(--ink); font-family: var(--font); -webkit-font-smoothing: antialiased; }}
+.stApp :is(p, li, label, input, textarea, button, th, td, small, h1, h2, h3, h4, h5, h6),
+.stApp div[data-testid="stMarkdownContainer"] {{ font-family: var(--font); }}
+.stApp :is(h1, h2, h3, h4) {{ font-family: var(--font-d); color: var(--ink); letter-spacing: -.01em; }}
+.stApp h2 {{ font-size: 1.6rem; font-weight: 650; }}
+.stApp h3 {{ font-size: 1.12rem; font-weight: 600; margin-top: 1.6rem; }}
+.stApp h4 {{ font-size: .98rem; font-weight: 600; margin-top: 1.2rem; }}
+.stApp p, .stApp li {{ line-height: 1.6; font-size: .95rem; }}
+div[data-testid="stCaptionContainer"], .stCaption {{ color: var(--muted) !important; }}
+code, pre, .stCode {{ font-family: var(--mono) !important; }}
+.block-container {{ padding: 2.4rem 3rem 4rem 3rem; max-width: 1180px; }}
+header[data-testid="stHeader"] {{ background: transparent; }}
+.stDeployButton, [data-testid="stAppDeployButton"], footer, #MainMenu + div:empty {{ display: none !important; }}
+/* ---------- sidebar ---------- */
+section[data-testid="stSidebar"] {{ background: var(--surf); border-right: 1px solid var(--line); }}
+section[data-testid="stSidebar"] .block-container, section[data-testid="stSidebar"] > div {{ padding-top: 1rem; }}
+.ss-brand {{ display:flex; align-items:center; gap:10px; margin: 2px 0 0 0; }}
+.ss-logo {{ width:28px; height:28px; border-radius:7px; display:grid; place-items:center; color:#fff; font-weight:700; font-size:.85rem;
+           background: var(--accent); }}
+.ss-brand b {{ font-family: var(--font-d); font-size: 1.08rem; font-weight: 650; letter-spacing:-.01em; color: var(--ink); }}
+.ss-tag {{ color: var(--muted); font-size: .78rem; margin: 6px 0 12px 0; line-height:1.45; }}
+.ss-navlabel {{ font-size:.68rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--muted); margin: 0 0 4px 10px; line-height:1.4; padding-top: 2px; }}
+section[data-testid="stSidebar"] .stButton > button {{ width:100%; justify-content:flex-start; text-align:left; border-radius: var(--r-sm);
+           border:0; background:transparent; color: var(--ink); padding: .38rem .6rem; min-height: 0; font-weight:500; box-shadow:none; }}
+section[data-testid="stSidebar"] .stButton > button p {{ font-size: .9rem; }}
+section[data-testid="stSidebar"] .stButton > button > div, section[data-testid="stSidebar"] .stButton > button > div > span {{ justify-content: flex-start !important; width: 100%; gap: .55rem; }}
+section[data-testid="stSidebar"] div[data-testid="stMarkdownContainer"]:has(.ss-navlabel) {{ margin: 0; }}
+section[data-testid="stSidebar"] div[data-testid="stElementContainer"]:has(.ss-navlabel) {{ margin-top: .5rem; }}
+section[data-testid="stSidebar"] .stButton > button span[data-testid="stIconMaterial"] {{ font-size: 1.1rem; color: var(--muted); }}
+section[data-testid="stSidebar"] .stButton > button:hover {{ background: var(--soft); color: var(--ink); }}
+.stApp section[data-testid="stSidebar"] .stButton > button[kind="primary"] {{ background: color-mix(in srgb, var(--accent) 9%, var(--surf)); border-color: color-mix(in srgb, var(--accent) 25%, var(--line)); color: var(--ink); font-weight:600; }}
+.stApp section[data-testid="stSidebar"] .stButton > button[kind="primary"] p {{ color: var(--ink); }}
+.stApp section[data-testid="stSidebar"] .stButton > button[kind="primary"] span[data-testid="stIconMaterial"] {{ color: var(--accent); }}
+section[data-testid="stSidebar"] div[data-testid="stVerticalBlock"] {{ gap: .15rem; }}
+.ss-ds {{ border:1px solid var(--line); border-radius: var(--r-sm); padding:10px 12px; margin-top:8px; background: var(--soft); }}
+.ss-ds .k {{ font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); font-weight:600; }}
+.ss-ds .v {{ font-family: var(--mono); font-size: .88rem; margin-top:3px; color: var(--ink); }}
+.ss-ds .f {{ font-size:.78rem; color: var(--muted); word-break: break-all; margin-top:2px; }}
+.ss-foot {{ font-size:.72rem; color: var(--muted); margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--line); line-height:1.55; }}
+/* ---------- stepper ---------- */
+.ss-stepper {{ display:flex; gap:0; align-items:center; margin: 0 0 26px 0; flex-wrap: wrap; row-gap: 8px; }}
+.ss-stepper .s {{ display:flex; align-items:center; gap:7px; font-size:.8rem; color: var(--muted); white-space: nowrap; }}
+.ss-stepper .s i {{ font-style:normal; width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:.7rem; font-weight:600;
+           border:1px solid var(--line); background: var(--surf); color: var(--muted); }}
+.ss-stepper .s.done {{ color: var(--ink); }}
+.ss-stepper .s.done i {{ border-color: var(--accent); color: var(--accent); }}
+.ss-stepper .s.cur {{ color: var(--ink); font-weight: 600; }}
+.ss-stepper .s.cur i {{ background: var(--accent); border-color: var(--accent); color:#fff; }}
+.ss-stepper .bar {{ flex: 0 0 22px; height:1px; background: var(--line); margin: 0 8px; }}
+/* ---------- page header ---------- */
+.ss-eyebrow {{ font-size:.72rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--muted); margin-bottom: 6px; }}
+.ss-title {{ font-family: var(--font-d); font-size: 1.75rem; font-weight: 650; letter-spacing:-.02em; color: var(--ink); line-height:1.2; margin:0; }}
+.ss-sub {{ color: var(--muted); font-size: .98rem; margin: 8px 0 18px 0; max-width: 780px; line-height:1.6; }}
+.ss-rule {{ height:1px; background: var(--line); margin: 4px 0 24px 0; }}
+/* ---------- start page ---------- */
+.ss-hero {{ padding: 8px 0 26px 0; margin: 0 0 24px 0; border-bottom: 1px solid var(--line); }}
+.ss-hero .eb {{ font-size:.72rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--accent); }}
+.ss-hero h1 {{ color: var(--ink) !important; font-family: var(--font-d); font-size: 2.3rem; line-height:1.15; font-weight: 680;
+           letter-spacing:-.025em; margin: 10px 0 12px 0; max-width: 820px; }}
+.ss-hero p {{ color: var(--muted) !important; font-size: 1.02rem; max-width: 720px; margin:0; line-height:1.65; }}
+.ss-hero .chips {{ margin-top: 18px; display:flex; flex-wrap:wrap; gap: 6px 22px; }}
+.ss-hero .chips span {{ font-size:.86rem; color: var(--ink); display:inline-flex; align-items:center; gap:7px; }}
+.ss-hero .chips span:before {{ content:""; width:6px; height:6px; border-radius:50%; background: var(--accent); }}
+.ss-feats {{ display:grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 0; margin: 0 0 30px 0;
+           border:1px solid var(--line); border-radius: var(--r); background: var(--surf); overflow:hidden; }}
+.ss-feat {{ padding: 18px 20px; border-right: 1px solid var(--line); }}
+.ss-feat:last-child {{ border-right: 0; }}
+.ss-feat .n {{ font-family: var(--mono); font-size:.75rem; color: var(--muted); margin-bottom:10px; }}
+.ss-feat b {{ display:block; font-family: var(--font-d); font-size: .95rem; font-weight: 600; color: var(--ink); margin-bottom: 5px; }}
+.ss-feat span {{ font-size: .85rem; color: var(--muted); line-height:1.55; }}
+@media (max-width: 1000px) {{ .ss-feats {{ grid-template-columns: repeat(2, minmax(0,1fr)); }} .ss-feat:nth-child(2) {{ border-right:0; }}
+           .ss-feat:nth-child(-n+2) {{ border-bottom:1px solid var(--line); }} .ss-hero h1 {{ font-size: 1.85rem; }} }}
+/* ---------- surfaces ---------- */
+.ss-card {{ background: var(--surf); border: 1px solid var(--line); border-radius: var(--r); padding: 13px 16px 13px 18px; margin: 8px 0 14px 0;
+           color: var(--ink); line-height:1.6; font-size:.94rem; position:relative; }}
+.ss-card:before {{ content:""; position:absolute; left:0; top:10px; bottom:10px; width:3px; border-radius: 0 3px 3px 0; background: var(--accent); }}
+.ss-card.warn:before {{ background: #B45309; }} .ss-card.bad:before {{ background: #B42318; }} .ss-card.ok:before {{ background: #067647; }}
+.ss-card.warn {{ background: color-mix(in srgb, #F79009 5%, var(--surf)); }}
+.ss-card.bad  {{ background: color-mix(in srgb, #F04438 5%, var(--surf)); }}
+.ss-card.ok   {{ background: color-mix(in srgb, #17B26A 5%, var(--surf)); }}
+.ss-card h3 {{ margin: 2px 0 !important; }}
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > div[data-testid="stVerticalBlock"]) {{ border-radius: var(--r); }}
+div[data-testid="stMetric"] {{ background: var(--surf); border:1px solid var(--line); border-radius: var(--r); padding: 14px 16px 12px 16px; }}
+div[data-testid="stMetricLabel"] p {{ font-size:.74rem !important; font-weight:600; letter-spacing:.06em; text-transform: uppercase; color: var(--muted) !important; }}
+div[data-testid="stMetricValue"] {{ font-family: var(--font-d); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing:-.015em; color: var(--ink); }}
+div[data-testid="stExpander"] details {{ border-radius: var(--r); border:1px solid var(--line); background: var(--surf); }}
+div[data-testid="stExpander"] summary p {{ font-weight: 550; }}
+div[data-testid="stDataFrame"], div[data-testid="stDataEditor"] {{ border:1px solid var(--line); border-radius: var(--r); overflow:hidden; }}
+div[data-testid="stPlotlyChart"] {{ background: var(--surf); border:1px solid var(--line); border-radius: var(--r); padding: 6px 4px 0 4px; }}
+div[data-testid="stFileUploader"] section {{ border-radius: var(--r); border: 1px dashed color-mix(in srgb, var(--ink) 22%, var(--line));
+           background: var(--surf); padding: 28px; }}
+div[data-testid="stFileUploader"] section:hover {{ border-color: var(--accent); }}
+div[data-testid="stAlert"] {{ border-radius: var(--r); }}
+/* ---------- tabs ---------- */
+div[data-baseweb="tab-list"] {{ gap: 2px; border-bottom: 1px solid var(--line); }}
+button[data-baseweb="tab"] {{ padding: 8px 14px; background: transparent; }}
+button[data-baseweb="tab"] p {{ font-weight: 500; color: var(--muted); }}
+button[data-baseweb="tab"][aria-selected="true"] p {{ color: var(--ink); font-weight: 600; }}
+div[data-baseweb="tab-highlight"] {{ background-color: var(--accent); height: 2px; }}
+/* ---------- buttons ---------- */
+.stApp .stButton > button, .stApp .stDownloadButton > button {{ border-radius: var(--r-sm); font-weight: 550; padding: .45rem 1rem;
+           border: 1px solid var(--line); background: var(--surf); color: var(--ink); box-shadow: var(--shadow); transition: background .12s ease, border-color .12s ease; }}
+.stApp .stButton > button:hover, .stApp .stDownloadButton > button:hover {{ border-color: color-mix(in srgb, var(--ink) 25%, var(--line)); background: var(--soft); color: var(--ink); }}
+.stApp .stButton > button[kind="primary"], .stApp .stDownloadButton > button[kind="primary"] {{ background: var(--accent); border-color: var(--accent); color:#fff; }}
+.stApp .stButton > button[kind="primary"]:hover, .stApp .stDownloadButton > button[kind="primary"]:hover {{
+           background: color-mix(in srgb, var(--accent) 88%, #000); border-color: color-mix(in srgb, var(--accent) 88%, #000); color:#fff; }}
+.stApp .stButton > button[kind="primary"] p, .stApp .stDownloadButton > button[kind="primary"] p {{ color:#fff; }}
+.stApp :is(.stButton, .stDownloadButton) > button:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 2px; }}
+/* ---------- pills & numbers ---------- */
+.ss-pill {{ display:inline-flex; align-items:center; gap:6px; padding:1px 9px; border-radius:6px; font-size:.74rem; font-weight:600; margin-right:6px;
+           border:1px solid transparent; }}
+.ss-pill:before {{ content:""; width:6px; height:6px; border-radius:50%; background: currentColor; }}
+.ss-pill.ok {{ background: rgba(23,178,106,.08); border-color: rgba(23,178,106,.25); color:#067647; }}
+.ss-pill.bad {{ background: rgba(240,68,56,.07); border-color: rgba(240,68,56,.25); color:#B42318; }}
+.ss-pill.na {{ background: var(--soft); border-color: var(--line); color: var(--muted); }}
+.ss-pill.rev {{ background: rgba(247,144,9,.08); border-color: rgba(247,144,9,.28); color:#B54708; }}
+.ss-step {{ font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; font-weight:600; color: var(--muted); }}
+.ss-big {{ font-family: var(--font-d); font-size: 2.3rem; font-weight: 650; color: var(--ink); line-height: 1.1; letter-spacing:-.02em;
+           font-variant-numeric: tabular-nums; margin: 10px 0 4px 0; }}
+.ss-ins {{ background: var(--surf); border:1px solid var(--line); border-radius: var(--r); padding: 12px 16px; margin: 0 0 8px 0; font-size:.93rem; }}
+.ss-ins em {{ font-style: normal; font-size:.68rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color: var(--muted); margin-right: 8px; }}
+.ss-ins small {{ color: var(--muted); font-family: var(--mono); font-size:.76rem; }}
 </style>
 """, unsafe_allow_html=True)
 
 # ============================================================== sidebar
+NAV_ICONS = {"upload": "upload_file", "variables": "tune", "quality": "cleaning_services", "explore": "bar_chart",
+             "reliability": "fact_check", "insights": "auto_awesome", "analyse": "functions", "report": "description",
+             "samplesize": "calculate", "guide": "menu_book", "privacy": "shield"}
+
+
+def nav_button(key: str, label: str, done: bool = False):
+    active = ss.step == key
+    icon = f":material/{'check_circle' if done and not active else NAV_ICONS[key]}:"
+    kind = "primary" if active else "secondary"
+    try:
+        clicked = st.button(label, key=f"nav_{key}", type=kind, icon=icon, use_container_width=True)
+    except TypeError:
+        clicked = st.button(label, key=f"nav_{key}", type=kind)
+    if clicked and not active:
+        ss.step = key
+        st.rerun()
+
+
+if "visited" not in ss:
+    ss.visited = set()
+ss.visited.add(ss.step)
+
+
+def step_done(k: str) -> bool:
+    return {"upload": ss.raw is not None, "variables": bool(ss.types_confirmed),
+            "quality": bool(ss.resolved) or (ss.types_confirmed and "quality" in ss.visited),
+            "explore": "explore" in ss.visited and ss.types_confirmed, "reliability": "reliability" in ss.visited and ss.types_confirmed,
+            "insights": ss.insights is not None, "analyse": bool(ss.analyses), "report": bool(ss.get("pdf_built"))}.get(k, False)
+
+
 with st.sidebar:
-    st.markdown("<div class='ss-brand'>📊 SwiftStat</div>", unsafe_allow_html=True)
-    st.caption(t("tagline_short"))
-    lang = st.selectbox("🌐 " + t("language"), LANG_KEYS, index=LANG_KEYS.index(ss.lang), format_func=lambda k: LANGS[k])
+    st.markdown(f"<div class='ss-brand'><div class='ss-logo'>S</div><b>SwiftStat</b></div>"
+                f"<div class='ss-tag'>{t('tagline_short')}</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='ss-navlabel'>{t('workflow')}</div>", unsafe_allow_html=True)
+    for i, k in enumerate(WORKFLOW, 1):
+        nav_button(k, f"{i}. {t('nav_' + k)}", step_done(k))
+    st.markdown(f"<div class='ss-navlabel'>{t('nav_tools')}</div>", unsafe_allow_html=True)
+    for k in TOOLS:
+        nav_button(k, t("nav_" + k))
+    st.markdown(f"<div class='ss-navlabel'>{t('dataset_card')}</div>", unsafe_allow_html=True)
+    if ss.raw is not None:
+        st.markdown(f"<div class='ss-ds'><div class='v'>{ss.work.shape[0]:,} × {ss.work.shape[1]}</div>"
+                    f"<div class='f'>{ss.file_name}</div><div class='f'>{t('session_only', m=C.SESSION_IDLE_MINUTES)}</div></div>",
+                    unsafe_allow_html=True)
+        if st.button(t("clear_now"), key="clear_sidebar"):
+            clear_session("cleared_manual")
+            st.rerun()
+    else:
+        st.markdown(f"<div class='ss-ds'><div class='f'>{t('no_file')}</div></div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='ss-navlabel'>{t('settings')}</div>", unsafe_allow_html=True)
+    lang = st.selectbox(t("language"), LANG_KEYS, index=LANG_KEYS.index(ss.lang), format_func=lambda k: LANGS[k])
     if lang != ss.lang:
         ss.lang = lang
         st.rerun()
-    theme = st.selectbox("🎨 " + t("theme"), list(THEMES), index=list(THEMES).index(ss.theme), format_func=lambda k: pick(THEME_NAMES, k))
+    theme = st.selectbox(t("theme"), list(THEMES), index=list(THEMES).index(ss.theme), format_func=lambda k: pick(THEME_NAMES, k))
     if theme != ss.theme:
         ss.theme = theme
         st.rerun()
-    st.caption(t("dark_hint"))
-    st.divider()
-    done = {"upload": ss.raw is not None, "variables": ss.types_confirmed, "analyse": bool(ss.analyses)}
-    labels = [f"{'✅' if done.get(k) else STEP_ICONS[k]} · {t('nav_' + k)}" for k in STEP_KEYS]
-    choice = st.radio(t("workflow"), labels, index=STEP_KEYS.index(ss.step), label_visibility="collapsed")
-    ss.step = STEP_KEYS[labels.index(choice)]
-    st.divider()
     ss.alpha = st.select_slider(t("alpha"), options=list(C.ALPHA_CHOICES), value=ss.alpha, help=t("alpha_help"))
-    if ss.raw is not None:
-        st.metric(t("rows_cols"), f"{ss.work.shape[0]:,} × {ss.work.shape[1]}")
-        st.caption("🔒 " + t("session_only", m=C.SESSION_IDLE_MINUTES))
-        if st.button("🗑️ " + t("clear_now"), key="clear_sidebar"):
-            clear_session("cleared_manual")
-            st.rerun()
-    st.divider()
-    st.caption(f"{C.APP_NAME} {C.APP_VERSION} · Capstone Design Group 4 · President University")
+    st.markdown(f"<div class='ss-foot'>{t('dark_hint')}<br>{C.APP_NAME} {C.APP_VERSION} · Capstone Design Group 4<br>President University</div>",
+                unsafe_allow_html=True)
 
 if ss.get("_cleared"):
     st.info(t(ss.pop("_cleared"), m=C.SESSION_IDLE_MINUTES))
 
 step = ss.step
+if step in WORKFLOW and step != "upload":
+    cur = WORKFLOW.index(step)
+    parts = []
+    for i, k in enumerate(WORKFLOW):
+        cls = "cur" if i == cur else ("done" if step_done(k) else "")
+        mark = "✓" if (cls == "done") else str(i + 1)
+        parts.append(f"<div class='s {cls}'><i>{mark}</i>{t('nav_' + k)}</div>")
+    st.markdown("<div class='ss-stepper'>" + "<div class='bar'></div>".join(parts) + "</div>", unsafe_allow_html=True)
 
 # ============================================================== 1 upload
 if step == "upload":
-    st.markdown(f"""<div class='ss-hero'><h1>SwiftStat</h1><p>{t('hero_text')}</p>
-    <div class='chips'><span>✔ {t('chip_1')}</span><span>✔ {t('chip_2')}</span><span>✔ {t('chip_3')}</span><span>✔ {t('chip_4')}</span></div></div>""",
+    st.markdown(f"""<div class='ss-hero'><span class='eb'>{t('hero_eyebrow')}</span><h1>{t('hero_title')}</h1><p>{t('hero_text')}</p>
+    <div class='chips'><span>{t('chip_1')}</span><span>{t('chip_2')}</span><span>{t('chip_3')}</span><span>{t('chip_4')}</span></div></div>
+    <div class='ss-feats'>""" + "".join(f"<div class='ss-feat'><div class='n'>0{i}</div><b>{t(f'f{i}_t')}</b><span>{t(f'f{i}_d')}</span></div>" for i in range(1, 5))
+                + "</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='ss-eyebrow'>{t('step_of', n=1, total=8)}</div><div class='ss-title' style='font-size:1.5rem'>{t('start_title')}</div>",
                 unsafe_allow_html=True)
-    card("🔒 <b>" + t("privacy_title") + "</b> " + t("privacy_text", m=C.SESSION_IDLE_MINUTES))
-    c1, c2 = st.columns([3, 2])
+    c1, c2 = st.columns([3, 2], gap="large")
     with c1:
         up = st.file_uploader(t("upload_label", mb=C.MAX_FILE_MB), type=["csv", "xlsx"])
         if up is not None and up.name != ss.last_upload:
             ss.file_bytes, ss.file_name, ss.last_upload, ss.raw = up.getvalue(), up.name, up.name, None
     with c2:
+        card("<b>" + t("privacy_title") + "</b> " + t("privacy_text", m=C.SESSION_IDLE_MINUTES))
         st.markdown("**" + t("no_data") + "**")
-        if st.button("▶ " + t("try_demo"), type="primary"):
+        if st.button(t("try_demo"), type="primary", icon=":material/play_arrow:"):
             ss.file_bytes, ss.file_name, ss.raw = sample_csv_bytes(), "swiftstat_demo_students.csv", None
         with st.expander(t("accepts_title")):
             st.markdown(t("accepts_body", rmin=C.MIN_ROWS, rmax=f"{C.MAX_ROWS:,}", cmin=C.MIN_COLS, cmax=C.MAX_COLS, mb=C.MAX_FILE_MB))
     if ss.file_bytes is not None:
         opts = {}
+        st.markdown(f"#### {t('file_options')}")
         oc1, oc2, oc3 = st.columns(3)
         try:
             if ss.file_name.lower().endswith(".xlsx"):
@@ -3248,7 +3527,7 @@ if step == "upload":
             hdr = oc2.selectbox(t("header_row"), ["auto"] + [str(i) for i in range(1, C.HEADER_SEARCH_ROWS + 1)],
                                 format_func=lambda v: t("auto") if v == "auto" else v)
             opts["header_row"] = None if hdr == "auto" else int(hdr) - 1
-            oc3.write("")
+            oc3.markdown("<div style='height:1.75rem'></div>", unsafe_allow_html=True)
             auto_demo = ss.raw is None and ss.file_name.startswith("swiftstat_demo")
             if oc3.button(t("load_file"), type="primary") or auto_demo:
                 with timed("Load + type suggestion", "load_and_quality"):
@@ -3256,31 +3535,30 @@ if step == "upload":
                     ss.raw, ss.info, ss.work = df, info, df.copy()
                     ss.types_df = T.classify_all(df, ss.lang)
                     ss.types_confirmed, ss.change_log, ss.resolved, ss.analyses, ss.insights = False, [], {}, [], None
-                st.toast(t("loaded") + " ✔")
+                st.toast(t("loaded"), icon=":material/check_circle:")
         except EnvelopeError as e:
-            card(f"⛔ <b>{e.reason}</b><br>{t('next_step')}: {e.next_step}", "bad")
+            card(f"<b>{e.reason}</b><br>{t('next_step')}: {e.next_step}", "bad")
     if ss.raw is not None:
         info = ss.info
         m1, m2, m3, m4 = st.columns(4)
         m1.metric(t("rows"), f"{info.n_rows:,}")
         m2.metric(t("columns"), info.n_cols)
-        m3.metric(t("file"), info.file_type.upper(), f"{info.size_kb:.0f} KB", delta_color="off")
+        metric(m3, t("file"), info.file_type.upper(), f"{info.size_kb:.0f} KB", delta_color="off")
         m4.metric(t("header_row"), info.header_row)
         if info.renamed_columns:
             st.warning(t("renamed") + ": " + "; ".join(f"'{a}' → '{b}'" for a, b in info.renamed_columns))
         if ss.file_name.startswith("swiftstat_demo"):
             with st.expander(t("seeded_title")):
                 st.markdown("\n".join(f"- {s}" for s in SEEDED_ISSUES))
-        show_df(ss.raw.head(30), height=320)
+        st.markdown(f"#### {t('preview')}")
+        show_df(ss.raw.head(30), height=340)
         if st.button(t("continue_to", step=t("nav_variables")) + " →", type="primary"):
             go_to("variables")
 
 # ============================================================== 2 variables
 elif step == "variables":
     step_header(2, t("vars_title"), t("vars_sub"))
-    if ss.raw is None:
-        st.info(t("need_upload"))
-        st.stop()
+    need_upload()
     tdf = ss.types_df.copy()
     tdf["suggested_l"] = tdf["suggested"].map(lambda k: pick(TYPE_NAMES, k))
     tdf["type_l"] = tdf["type"].map(lambda k: pick(TYPE_NAMES, k))
@@ -3299,7 +3577,7 @@ elif step == "variables":
     except Exception:
         edited = st.data_editor(view, hide_index=True, key=f"types_editor_{ss.lang}2")
     new_types = edited["type_l"].map(label2code)
-    if st.button("✔ " + t("confirm_types"), type="primary"):
+    if st.button(t("confirm_types"), type="primary", icon=":material/check:"):
         for col, old, new in zip(tdf["column"], tdf["suggested"], new_types):
             if old != new:
                 ss.change_log.append({"time": datetime.now().strftime("%H:%M:%S"), "issue": t("type_reclassified"), "column": col,
@@ -3332,8 +3610,8 @@ elif step == "quality":
     st.progress(min(score / 100, 1.0))
     bulk = [i for i in open_issues if i.kind != "typo"]
     if any(i.kind == "typo" for i in open_issues):
-        st.caption("✋ " + t("typo_manual"))
-    if bulk and st.button("⚡ " + t("apply_defaults")):
+        st.caption(t("typo_manual"))
+    if bulk and st.button(t("apply_defaults"), icon=":material/done_all:"):
         for it in bulk:
             code = Q.options(it.kind, ss.lang)[0][0]
             ss.work, entry = Q.apply_option(ss.work, it, code, ss.lang)
@@ -3341,10 +3619,10 @@ elif step == "quality":
             ss.resolved[it.key] = code
         st.rerun()
     if not issues:
-        card("✅ " + t("no_issues"), "ok")
+        card(t("no_issues"), "ok")
     for it in issues:
         is_done = it.key in ss.resolved
-        icon = "✅" if is_done else {"outlier": "📍", "missing": "⬜", "duplicate": "📑"}.get(it.kind, "⚠️")
+        icon = ":material/check_circle:" if is_done else ":material/error_outline:"
         with st.expander(f"{icon} {Q.title(it.kind, ss.lang)} — {it.column} ({it.count})", expanded=not is_done and it.kind != "outlier"):
             st.write(it.detail)
             show_df(Q.preview_rows(ss.work, it, label=t("row_in_file")))
@@ -3363,9 +3641,9 @@ elif step == "quality":
     if ss.change_log:
         log = pd.DataFrame(ss.change_log).drop(columns=["changed"], errors="ignore")
         show_df(log, hide_index=True)
-        c1, c2 = st.columns(2)
-        c1.download_button("⬇ " + t("dl_log"), log.to_csv(index=False).encode(), "swiftstat_change_log.csv")
-        c2.download_button("⬇ " + t("dl_clean"), ss.work.to_csv(index=False).encode(), "swiftstat_cleaned.csv")
+        c1, c2 = button_row(2)
+        dl(c1, "dl_log", log.to_csv(index=False).encode(), "swiftstat_change_log.csv")
+        dl(c2, "dl_clean", ss.work.to_csv(index=False).encode(), "swiftstat_cleaned.csv")
     else:
         st.caption(t("no_decisions"))
 
@@ -3476,17 +3754,17 @@ elif step == "reliability":
         st.stop()
     summ, table = REL.item_analysis(td[items], ss.alpha, method == "corrected", ss.lang)
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Cronbach's α", f"{summ['alpha']:.3f}", summ["label"], delta_color="off")
+    metric(m1, "Cronbach's α", f"{summ['alpha']:.3f}", summ["label"], delta_color="off")
     m2.metric(t("rel_items_n"), summ["k"])
-    m3.metric("n", summ["n"], f"{summ['excluded']} {t('excluded')}" if summ["excluded"] else None, delta_color="off")
-    m4.metric(t("rel_rtable"), f"{summ['r_table']:.3f}", f"α = {ss.alpha:g}, df = {summ['n'] - 2}", delta_color="off")
+    metric(m3, "n", summ["n"], f"{summ['excluded']} {t('excluded')}" if summ["excluded"] else None, delta_color="off")
+    metric(m4, t("rel_rtable"), f"{summ['r_table']:.3f}", f"α = {ss.alpha:g}, df = {summ['n'] - 2}", delta_color="off")
     show_df(table.round(3), hide_index=True)
     valid_col = table.columns[5]
     bad = table.loc[table[valid_col].str.startswith(("Not", "Tidak")), table.columns[0]].tolist()
     if bad:
-        card("⚠️ " + t("rel_bad", items=", ".join(bad)), "warn")
+        card(t("rel_bad", items=", ".join(bad)), "warn")
     else:
-        card("✅ " + t("rel_all_valid"), "ok")
+        card(t("rel_all_valid"), "ok")
     card(t("rel_interp", a=f"{summ['alpha']:.3f}", lbl=summ["label"], k=summ["k"], n=summ["n"]))
     st.caption(t("rel_note"))
     st.subheader(t("rel_make_score"))
@@ -3494,7 +3772,7 @@ elif step == "reliability":
     name = s1.text_input(t("rel_score_name"), value="scale_score")
     how = s2.radio(t("rel_how"), ["mean", "sum"], format_func=lambda v: t("mean") if v == "mean" else t("sum"), horizontal=True)
     s3.write("")
-    if s3.button("➕ " + t("rel_create"), type="primary"):
+    if s3.button(t("rel_create"), type="primary", icon=":material/add:"):
         if name in ss.work.columns:
             st.error(t("name_exists"))
         else:
@@ -3512,7 +3790,7 @@ elif step == "reliability":
 elif step == "insights":
     step_header(6, t("ins_title"), t("ins_sub"))
     need_types()
-    if st.button("🔎 " + t("ins_scan"), type="primary"):
+    if st.button(t("ins_scan"), type="primary", icon=":material/search:"):
         with timed("Smart insights scan", "analysis"):
             ss.insights = INS.scan(typed(), types_map())
     res = ss.insights
@@ -3525,11 +3803,13 @@ elif step == "insights":
         view = res[res["p_holm"] < ss.alpha] if only_sig else res
         st.caption(t("ins_count", n=len(res), k=int((res["p_holm"] < ss.alpha).sum())))
         for i, r in view.head(15).iterrows():
-            kind = {"relationship": "🔗", "difference": "📊", "association": "🧩"}[r["kind"]]
+            kind = "<em>" + {"relationship": "Relationship", "difference": "Difference", "association": "Association"}[r["kind"]] + "</em>"
             sentence = t("ins_" + r["kind"], a=r["a"], b=r["b"], m=r["measure"], e=f"{r['effect']:.2f}",
                          s=pick(UI, "size_" + r["size"]) if ("size_" + r["size"]) in UI else r["size"])
             c1, c2 = st.columns([5, 1])
-            c1.markdown(f"{kind} {sentence}  \n<small>n = {r['n']} · p (Holm) = {A.fmt_p(r['p_holm'])}</small>", unsafe_allow_html=True)
+            _fp = A.fmt_p(r['p_holm']); _ph = f"p (Holm) {_fp}" if str(_fp).lstrip().startswith("<") else f"p (Holm) = {_fp}"
+            _sent = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", sentence)
+            c1.markdown(f"<div class='ss-ins'>{kind}&nbsp; {_sent}<br><small>n = {r['n']} · {_ph}</small></div>", unsafe_allow_html=True)
             if c2.button(t("ins_analyse"), key=f"ins_{i}"):
                 if r["kind"] == "relationship":
                     ss.prefill = {"q": "relationship", "x": r["a"], "y": r["b"]}
@@ -3538,7 +3818,7 @@ elif step == "insights":
                 else:
                     ss.prefill = {"q": "association", "x": r["a"], "y": r["b"]}
                 go_to("analyse")
-        st.caption("⚠️ " + t("ins_caveat"))
+        st.caption(t("ins_caveat"))
 
 # ============================================================== 7 analyse
 elif step == "analyse":
@@ -3548,9 +3828,9 @@ elif step == "analyse":
     pf = ss.prefill or {}
     open_n = len([i for i in Q.detect(ss.work, tm, ss.lang) if i.key not in ss.resolved and i.kind != "outlier"])
     if open_n:
-        card("⚠️ " + t("open_issues", n=open_n), "warn")
+        card(t("open_issues", n=open_n), "warn")
     qkeys = list(QUESTIONS.keys())
-    q = st.radio("1️⃣ " + t("an_q"), qkeys, index=qkeys.index(pf.get("q", "relationship")), format_func=lambda k: pick(QUESTIONS, k))
+    q = st.radio(t("an_q"), qkeys, index=qkeys.index(pf.get("q", "relationship")), format_func=lambda k: pick(QUESTIONS, k))
     num_like, cats = cols_of("numeric", "ordinal"), cols_of("categorical")
 
     def sel(container, label, options, key):
@@ -3567,7 +3847,7 @@ elif step == "analyse":
         kw["y"] = sel(c1, t("outcome"), num_like, "y")
         kw["group"] = sel(c2, t("grouping"), cats + [c for c in cols_of("ordinal") if td[c].nunique() <= C.MAX_GROUPS and c != kw["y"]], "group")
         if tm.get(kw["y"]) == "numeric":
-            kw["target"] = c3.radio("2️⃣ " + t("an_target"), list(TARGETS), format_func=lambda k: pick(TARGETS, k), help=t("an_target_help"))
+            kw["target"] = c3.radio(t("an_target"), list(TARGETS), format_func=lambda k: pick(TARGETS, k), help=t("an_target_help"))
     elif q == "association":
         kw["x"] = sel(c1, t("var_a"), cats, "x")
         kw["y"] = sel(c2, t("var_b"), [c for c in cats if c != kw["x"]], "y")
@@ -3585,9 +3865,9 @@ elif step == "analyse":
         st.stop()
     with timed("Assumption checks + recommendation", "analysis"):
         rec = R.recommend(q, td, tm, ss.alpha, independence=ss.independence, lang=ss.lang, **kw)
-    st.subheader("3️⃣ " + t("an_rec"))
+    st.subheader(t("an_rec"))
     if rec.blocked:
-        card(f"⛔ <b>{t('cannot_run')}</b> {rec.blocked}<br>{t('cannot_run_next')}", "bad")
+        card(f"<b>{t('cannot_run')}</b> {rec.blocked}<br>{t('cannot_run_next')}", "bad")
         st.stop()
     lc, rc = st.columns([3, 2])
     with lc:
@@ -3602,11 +3882,11 @@ elif step == "analyse":
     if rec.question_change:
         p_, a_ = rec.question_change
         pq, aq, ch = R.question_change(rec.question_change, ss.lang)
-        card(f"🔁 <b>{t('qc_title', a=M.METHOD_NAMES[p_], b=M.METHOD_NAMES[a_])}</b><br><b>{M.METHOD_NAMES[p_]}</b>: {pq}<br>"
+        card(f"<b>{t('qc_title', a=M.METHOD_NAMES[p_], b=M.METHOD_NAMES[a_])}</b><br><b>{M.METHOD_NAMES[p_]}</b>: {pq}<br>"
              f"<b>{M.METHOD_NAMES[a_]}</b>: {aq}<br><b>{ch}</b>", "warn" if R.changes_question(rec.question_change) else "")
     for w_ in rec.warnings:
         st.warning(w_)
-    st.subheader("4️⃣ " + t("run"))
+    st.subheader(t("run"))
     options = list(dict.fromkeys([rec.method] + rec.alternatives))
     chosen = st.selectbox(t("method"), options, format_func=lambda m: M.METHOD_NAMES[m] + (f" ({t('recommended').lower()})" if m == rec.method else ""))
     overridden = chosen != rec.method
@@ -3615,7 +3895,7 @@ elif step == "analyse":
         key = (rec.method, chosen) if (rec.method, chosen) in R.QUESTION_CHANGE else (chosen, rec.method)
         if key in R.QUESTION_CHANGE:
             st.caption(t("question_check") + ": " + R.question_change(key, ss.lang)[2])
-    if st.button("▶ " + t("run_analysis"), type="primary"):
+    if st.button(t("run_analysis"), type="primary", icon=":material/play_arrow:"):
         a = ss.alpha
         with timed(f"Analysis: {M.METHOD_NAMES[chosen]}", "analysis"):
             if q in ("relationship", "paired"):
@@ -3643,11 +3923,11 @@ elif step == "analyse":
         st.divider()
         st.subheader(f"{t('result')} — {res.method}")
         m1, m2, m3, m4 = st.columns(4)
-        m1.metric(res.statistic_name, f"{res.statistic:.3f}", f"df {res.df}" if res.df else None, delta_color="off")
-        m2.metric("p-value", A.fmt_p(res.p), t("significant") if res.p < ss.alpha else t("not_significant"),
+        metric(m1, res.statistic_name, f"{res.statistic:.3f}", f"df {res.df}" if res.df else None, delta_color="off")
+        metric(m2, "p-value", A.fmt_p(res.p), t("significant") if res.p < ss.alpha else t("not_significant"),
                   delta_color="normal" if res.p < ss.alpha else "off")
-        m3.metric(res.effect_name or "Effect", f"{res.effect:.3f}", pick(UI, "size_" + res.effect_label) if ("size_" + res.effect_label) in UI else res.effect_label, delta_color="off")
-        m4.metric(t("n_used"), res.n_used, f"{res.n_excluded} {t('excluded')}" if res.n_excluded else None, delta_color="off")
+        metric(m3, res.effect_name or "Effect", f"{res.effect:.3f}", pick(UI, "size_" + res.effect_label) if ("size_" + res.effect_label) in UI else res.effect_label, delta_color="off")
+        metric(m4, t("n_used"), res.n_used, f"{res.n_excluded} {t('excluded')}" if res.n_excluded else None, delta_color="off")
         g1, g2 = st.columns([3, 2])
         kind, data = chart
         if kind == "scatter":
@@ -3683,28 +3963,28 @@ elif step == "analyse":
         tc1, tc2 = st.columns(2)
         with tc1:
             st.markdown("**" + t("apa_line") + "**")
-            st.code(apa_sentence(res), language=None)
+            st.code(apa_sentence(res), language=None, wrap_lines=True)
         with tc2:
             st.markdown("**" + t("thesis_para") + "**")
-            st.code(para, language=None)
+            st.code(para, language=None, wrap_lines=True)
         sens_txt = ""
         if sens:
             st.markdown("#### " + t("sensitivity"))
             for s_ in sens:
                 agree = (s_.p < ss.alpha) == (res.p < ss.alpha)
                 sens_txt += f"{s_.method}: {s_.statistic_name} = {s_.statistic:.3f}, p = {A.fmt_p(s_.p)}. "
-                card(f"{'✅' if agree else '⚠️'} <b>{s_.method}</b> — {s_.statistic_name} = {s_.statistic:.3f}, p = {A.fmt_p(s_.p)}"
+                card(f"<b>{s_.method}</b> — {s_.statistic_name} = {s_.statistic:.3f}, p = {A.fmt_p(s_.p)}"
                      + (f", CI [{s_.ci[0]:.3f}, {s_.ci[1]:.3f}]" if s_.ci else "") + "<br>"
                      + (t("same_conclusion", a=ss.alpha) if agree else t("diff_conclusion")), "ok" if agree else "warn")
         if res.method in ("One-way ANOVA", "Welch ANOVA", "Kruskal–Wallis H test") and res.p < ss.alpha:
-            with st.expander("🔍 " + t("posthoc")):
+            with st.expander(t("posthoc"), icon=":material/compare_arrows:"):
                 show_df(M.tukey_hsd(td[lr["kw"]["y"]], td[lr["kw"]["group"]]).round(4))
                 st.caption(t("posthoc_note"))
         tr = transparency_record(res, ss.alpha, lr["rec"].checks, ss.change_log, lr["rec"].path, lr["overridden"],
                                  M.METHOD_NAMES[lr["rec"].method], ss.lang)
-        with st.expander("🔍 " + t("transparency")):
+        with st.expander(t("transparency"), icon=":material/receipt_long:"):
             show_df(tr, hide_index=True)
-        if st.button("➕ " + t("add_report"), type="primary"):
+        if st.button(t("add_report"), type="primary", icon=":material/note_add:"):
             qc = None
             if lr["rec"].question_change:
                 pq, aq, ch = R.question_change(lr["rec"].question_change, ss.lang)
@@ -3719,14 +3999,12 @@ elif step == "analyse":
                                                     lr["overridden"], M.METHOD_NAMES[lr["rec"].method], rep_lang),
                 "table": res.table if isinstance(res.table, pd.DataFrame) else None,
                 "chart_kind": kind, "chart_data": data, "sensitivity": sens_txt or None, "question_change": qc})
-            st.toast(t("added") + " ✔")
+            st.toast(t("added"), icon=":material/check_circle:")
 
 # ============================================================== 8 report
 elif step == "report":
     step_header(8, t("rep_title"), t("rep_sub"))
-    if ss.raw is None:
-        st.info(t("need_upload"))
-        st.stop()
+    need_upload()
     if not ss.analyses:
         st.info(t("rep_empty"))
     for i, a in enumerate(ss.analyses):
@@ -3739,7 +4017,7 @@ elif step == "report":
     if ss.lang in ("zh", "ja"):
         st.caption(t("rep_lang_note"))
     rep_lang = ss.lang if ss.lang in ("en", "id", "ms", "es") else "en"
-    if st.button("📄 " + t("build_pdf"), type="primary", disabled=not ss.types_confirmed):
+    if st.button(t("build_pdf"), type="primary", icon=":material/picture_as_pdf:", disabled=not ss.types_confirmed):
         info = ss.info
         meta = {t("file"): info.file_name, t("rows_cols") + " (1)": f"{info.n_rows} × {info.n_cols}",
                 t("rows_cols") + " (2)": f"{ss.work.shape[0]} × {ss.work.shape[1]}", "α": f"{ss.alpha:g}",
@@ -3749,19 +4027,20 @@ elif step == "report":
                              "Decision": dict(Q.options(i.kind, rep_lang)).get(ss.resolved.get(i.key), "open")} for i in issues])
         with timed("PDF report", "report"):
             pdf = build_pdf(meta, ss.types_df, idf, ss.change_log, ss.analyses, rep_lang)
-        st.download_button("⬇ " + t("dl_pdf"), pdf, f"SwiftStat_report_{datetime.now():%Y%m%d_%H%M}.pdf", mime="application/pdf", type="primary")
-    c1, c2, c3 = st.columns(3)
+        ss.pdf_built = True
+        dl(st, "dl_pdf", pdf, f"SwiftStat_report_{datetime.now():%Y%m%d_%H%M}.pdf", mime="application/pdf", type="primary")
+    c1, c2, c3 = button_row(3)
     if ss.change_log:
-        c1.download_button("⬇ " + t("dl_log"), pd.DataFrame(ss.change_log).drop(columns=["changed"], errors="ignore").to_csv(index=False).encode(),
+        dl(c1, "dl_log", pd.DataFrame(ss.change_log).drop(columns=["changed"], errors="ignore").to_csv(index=False).encode(),
                            "swiftstat_change_log.csv")
-    c2.download_button("⬇ " + t("dl_clean"), ss.work.to_csv(index=False).encode(), "swiftstat_cleaned.csv")
+    dl(c2, "dl_clean", ss.work.to_csv(index=False).encode(), "swiftstat_cleaned.csv")
     if ss.analyses:
         txt = "\n\n".join(f"{i + 1}. {a['title']}\n{a['apa']}\n{a.get('paragraph', '')}" for i, a in enumerate(ss.analyses))
-        c3.download_button("⬇ " + t("dl_paras"), txt.encode("utf-8"), "swiftstat_results_paragraphs.txt")
+        dl(c3, "dl_paras", txt.encode("utf-8"), "swiftstat_results_paragraphs.txt")
 
 # ============================================================== sample size
 elif step == "samplesize":
-    step_header(None, "🧮 " + t("ss_title"), t("ss_sub"))
+    step_header(None, t("ss_title"), t("ss_sub"))
     c1, c2 = st.columns(2)
     alpha = c1.select_slider("α", options=[0.01, 0.05, 0.10], value=0.05, key="ss_alpha")
     power = c2.select_slider(t("ss_power"), options=[0.7, 0.8, 0.85, 0.9, 0.95], value=0.8)
@@ -3808,12 +4087,12 @@ elif step == "samplesize":
         N = st.number_input(t("ss_population"), 10, 10_000_000, 1000)
         e = st.select_slider(t("ss_margin"), options=[0.01, 0.02, 0.05, 0.10], value=0.05)
         st.markdown(f"<div class='ss-big'>{PW.slovin(int(N), e)}</div>", unsafe_allow_html=True)
-        card("⚠️ " + t("ss_slovin_note"), "warn")
+        card(t("ss_slovin_note"), "warn")
     st.caption(t("ss_footer"))
 
 # ============================================================== guide
 elif step == "guide":
-    step_header(None, "📘 " + t("guide_title"), t("guide_sub"))
+    step_header(None, t("guide_title"), t("guide_sub"))
     rows = []
     for key in R.QUESTION_CHANGE:
         pq, aq, ch = R.question_change(key, ss.lang)
@@ -3832,7 +4111,7 @@ elif step == "guide":
 
 # ============================================================== privacy & performance
 elif step == "privacy":
-    step_header(None, "🔒 " + t("priv_title"), t("priv_sub"))
+    step_header(None, t("priv_title"), t("priv_sub"))
     c1, c2 = st.columns(2)
     with c1:
         st.subheader(t("priv_holds"))
@@ -3845,16 +4124,18 @@ elif step == "privacy":
                 held.append({"Item": k, "Size": str(len(v)), "KB": "—"})
         show_df(pd.DataFrame(held), hide_index=True)
         st.markdown(t("priv_controls"))
-        if ss.raw is not None and st.button("🗑️ " + t("clear_now"), type="primary", key="clear_priv"):
+        if ss.raw is not None and st.button(t("clear_now"), type="primary", key="clear_priv", icon=":material/delete:"):
             clear_session("cleared_manual")
             st.rerun()
     with c2:
         st.subheader(t("perf_title"))
         if ss.perf:
             p = pd.DataFrame(ss.perf)
-            p["ok"] = np.where(p["target_s"].isna(), "—", np.where(p["seconds"] <= p["target_s"], "✅", "❌"))
+            p["ok"] = np.where(p["target_s"].isna(), "—", np.where(p["seconds"] <= p["target_s"], "Met", "Not met"))
             show_df(p, hide_index=True)
-            st.download_button("⬇ " + t("dl_timing"), p.to_csv(index=False).encode(), "swiftstat_timing.csv")
+            dl(st, "dl_timing", p.to_csv(index=False).encode(), "swiftstat_timing.csv")
         else:
             st.caption(t("perf_empty"))
-        st.caption(t("perf_targets", tg=C.PERF_TARGETS_S))
+        st.caption(t("perf_targets", tg=" · ".join(f"{k.replace('_', ' ')} ≤ {v:g} s" for k, v in C.PERF_TARGETS_S.items())))
+
+step_footer()
