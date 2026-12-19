@@ -18,7 +18,7 @@ report must keep them in the "pending" state until the evidence exists.
 """
 
 APP_NAME = "SwiftStat"
-APP_VERSION = "0.6.2"
+APP_VERSION = "0.6.3"
 
 # ---------------------------------------------------------------- envelope (D-04)
 MAX_FILE_MB = 5
@@ -2514,6 +2514,14 @@ UI = {
     "upload_limit": ("CSV or XLSX · max 5 MB · up to 10,000 rows × 50 columns", "CSV atau XLSX · maks 5 MB · hingga 10.000 baris × 50 kolom",
                      "CSV atau XLSX · maks 5 MB · sehingga 10,000 baris × 50 lajur", "CSV 或 XLSX · 最大 5 MB · 最多 10,000 行 × 50 列",
                      "CSV または XLSX · 最大 5 MB · 最大 10,000 行 × 50 列", "CSV o XLSX · máx. 5 MB · hasta 10.000 filas × 50 columnas"),
+    "rel_overview": ("All scales detected from item names", "Semua skala yang terdeteksi dari nama item", "Semua skala dikesan daripada nama item",
+                     "根据题项名称识别的全部量表", "項目名から検出した全尺度", "Todas las escalas detectadas por el nombre de los ítems"),
+    "rel_scale": ("Scale to analyse", "Skala yang dianalisis", "Skala untuk dianalisis", "要分析的量表", "分析する尺度", "Escala a analizar"),
+    "rel_custom": ("Custom selection", "Pilih sendiri", "Pilihan sendiri", "自定义", "カスタム", "Selección propia"),
+    "rel_scale_col": ("Scale", "Skala", "Skala", "量表", "尺度", "Escala"),
+    "rel_label_col": ("Reliability", "Reliabilitas", "Kebolehpercayaan", "信度", "信頼性", "Fiabilidad"),
+    "rel_valid_col": ("Valid items", "Item valid", "Item sah", "有效题项", "有効項目", "Ítems válidos"),
+    "nav_lobby": ("Home", "Beranda", "Laman utama", "首页", "ホーム", "Inicio"),
     "yes": ("Yes", "Ya", "Ya", "是", "はい", "Sí"),
     "no": ("No", "Tidak", "Tidak", "否", "いいえ", "No"),
     "auto": ("Auto-detect", "Deteksi otomatis", "Kesan automatik", "自动检测", "自動検出", "Detección automática"),
@@ -3075,7 +3083,7 @@ st.set_page_config(
 
 LANG_KEYS = list(LANGS.keys())
 STEP_KEYS = ["upload", "variables", "quality", "explore", "reliability", "insights", "analyse", "report",
-             "samplesize", "guide", "privacy"]
+             "samplesize", "guide", "privacy", "lobby"]
 
 THEMES = {
     "ocean": {"accent": "#1F6FEB", "deep": "#14213D", "palette": ["#1F6FEB", "#F28C28", "#14213D", "#7FB3FF", "#C2410C", "#5B6B8C"]},
@@ -3091,7 +3099,7 @@ def init_state():
     ss = st.session_state
     defaults = dict(raw=None, info=None, types_df=None, types_confirmed=False, work=None, change_log=[], resolved={},
                     analyses=[], perf=[], alpha=C.DEFAULT_ALPHA, independence=False, last_active=datetime.now(),
-                    step="upload", file_bytes=None, file_name=None, last_upload=None, last_result=None,
+                    step="lobby", file_bytes=None, file_name=None, last_upload=None, last_result=None,
                     lang="en", theme="ocean", insights=None, prefill=None)
     for k, v in defaults.items():
         if k not in ss:
@@ -3274,7 +3282,7 @@ def check_rows(checks):
 
 # ============================================================== style (v0.6 interface)
 WORKFLOW = STEP_KEYS[:8]
-TOOLS = STEP_KEYS[8:]
+TOOLS = [k for k in STEP_KEYS[8:] if k != "lobby"]
 SURF = "#14181F" if DARK else "#FFFFFF"
 BG = "#0E1116" if DARK else "#F7F8FA"
 INK = "#E7EAEE" if DARK else "#111827"
@@ -3419,7 +3427,7 @@ div[data-baseweb="tab-highlight"] {{ background-color: var(--accent); height: 2p
 """, unsafe_allow_html=True)
 
 # ============================================================== sidebar
-NAV_ICONS = {"upload": "upload_file", "variables": "tune", "quality": "cleaning_services", "explore": "bar_chart",
+NAV_ICONS = {"lobby": "home", "upload": "upload_file", "variables": "tune", "quality": "cleaning_services", "explore": "bar_chart",
              "reliability": "fact_check", "insights": "auto_awesome", "analyse": "functions", "report": "description",
              "samplesize": "calculate", "guide": "menu_book", "privacy": "shield"}
 
@@ -3452,6 +3460,7 @@ def step_done(k: str) -> bool:
 with st.sidebar:
     st.markdown(f"<div class='ss-brand'><div class='ss-logo'>S</div><b>SwiftStat</b></div>"
                 f"<div class='ss-tag'>{t('tagline_short')}</div>", unsafe_allow_html=True)
+    nav_button("lobby", t("nav_lobby"))
     st.markdown(f"<div class='ss-navlabel'>{t('workflow')}</div>", unsafe_allow_html=True)
     for i, k in enumerate(WORKFLOW, 1):
         nav_button(k, f"{i}. {t('nav_' + k)}", step_done(k))
@@ -3495,11 +3504,224 @@ if step in WORKFLOW and step != "upload":
     st.markdown("<div class='ss-stepper'>" + "<div class='bar'></div>".join(parts) + "</div>", unsafe_allow_html=True)
 
 # ============================================================== 1 upload
-if step == "upload":
-    st.markdown(f"""<div class='ss-hero'><span class='eb'>{t('hero_eyebrow')}</span><h1>{t('hero_title')}</h1><p>{t('hero_text')}</p>
-    <div class='chips'><span>{t('chip_1')}</span><span>{t('chip_2')}</span><span>{t('chip_3')}</span><span>{t('chip_4')}</span></div></div>
-    <div class='ss-feats'>""" + "".join(f"<div class='ss-feat'><div class='n'>0{i}</div><b>{t(f'f{i}_t')}</b><span>{t(f'f{i}_d')}</span></div>" for i in range(1, 5))
-                + "</div>", unsafe_allow_html=True)
+# ============================================================== 0 lobby (v0.6.3 start page)
+def LB(en: str, id_: str) -> str:
+    return id_ if ss.lang in ("id", "ms") else en
+
+
+LOBBY_CSS = """
+<style>
+section[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display:none !important; }
+.block-container { padding-top: 1.2rem !important; max-width: 1180px !important; }
+.lb-nav { display:flex; align-items:center; justify-content:space-between; padding: 6px 2px 14px; }
+.lb-nav .brand { display:flex; align-items:center; gap:10px; font-family: var(--font-d); font-weight:700; font-size:1.25rem; color: var(--ink); }
+.lb-nav .brand i { font-style:normal; width:34px; height:34px; border-radius:10px; background: var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; }
+.lb-nav .brand span { color: var(--accent); }
+.lb-nav .meta { font-size:.82rem; color: var(--muted); display:flex; gap:18px; }
+.lb-hero { position:relative; overflow:hidden; border-radius: 22px; padding: 54px 52px 46px; color:#fff;
+  background: radial-gradient(900px 420px at 85% 10%, color-mix(in srgb, var(--accent) 55%, transparent), transparent 60%),
+              linear-gradient(135deg, var(--deep) 0%, color-mix(in srgb, var(--deep) 70%, var(--accent)) 100%);
+  display:grid; grid-template-columns: 1.15fr 1fr; gap: 28px; align-items:center; }
+.lb-hero .eb { display:inline-block; font-size:.74rem; letter-spacing:.14em; text-transform:uppercase; font-weight:700;
+  background: rgba(255,255,255,.12); border:1px solid rgba(255,255,255,.22); padding:5px 12px; border-radius:99px; }
+.lb-hero h1 { font-family: "Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif !important; color:#fff !important;
+  font-size: 3.05rem !important; line-height:1.06 !important; font-weight:700 !important; letter-spacing:-.015em; margin: 18px 0 16px !important; padding:0 !important; }
+.lb-hero h1 em { font-style: italic; color: color-mix(in srgb, var(--accent) 35%, #ffffff); }
+.lb-hero p { color: rgba(255,255,255,.82) !important; font-size:1.06rem; line-height:1.65; max-width: 560px; margin:0; }
+.lb-badges { display:flex; flex-wrap:wrap; gap:8px; margin-top: 22px; }
+.lb-badges span { font-size:.8rem; background: rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.2); border-radius:99px; padding:6px 12px; }
+.lb-badges b { color:#fff; }
+.lb-art { position:relative; height: 330px; }
+.lb-art svg { width:100%; height:100%; }
+@keyframes lbfloat { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-7px) } }
+.lb-chip { position:absolute; background:#fff; color: var(--ink); border-radius: 12px; padding: 9px 13px; font-size:.8rem; font-weight:600;
+  box-shadow: 0 10px 26px rgba(0,0,0,.22); animation: lbfloat 5s ease-in-out infinite; display:flex; gap:8px; align-items:center; }
+.lb-chip i { font-style:normal; width:20px; height:20px; border-radius:6px; background: var(--accent); color:#fff; display:flex; align-items:center; justify-content:center; font-size:.72rem; }
+.lb-chip.c2 { animation-delay: 1.2s } .lb-chip.c3 { animation-delay: 2.4s }
+.lb-sec { margin: 54px 0 0; }
+.lb-sec .k { font-size:.74rem; letter-spacing:.14em; text-transform:uppercase; font-weight:700; color: var(--accent); }
+.lb-sec h2 { font-family: "Iowan Old Style","Palatino Linotype","Book Antiqua",Palatino,Georgia,serif !important; font-size: 2.05rem !important;
+  color: var(--ink) !important; margin: 6px 0 8px !important; padding:0 !important; font-weight:700 !important; }
+.lb-sec .sub { color: var(--muted); max-width: 720px; line-height:1.6; margin-bottom: 22px; }
+.lb-stats { display:grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.lb-stat { background: var(--surf); border:1px solid var(--line); border-radius: 16px; padding: 22px; }
+.lb-stat .v { font-family: var(--font-d); font-size: 2.6rem; font-weight: 750; color: var(--accent); line-height:1; }
+.lb-stat .v small { font-size: 1.1rem; color: var(--muted); font-weight:600; }
+.lb-stat .l { margin-top: 8px; color: var(--ink); line-height:1.45; }
+.lb-src { font-size:.78rem; color: var(--muted); margin-top: 10px; }
+.lb-steps { display:grid; grid-template-columns: repeat(4, 1fr); gap: 12px; counter-reset: s; }
+.lb-step { background: var(--surf); border:1px solid var(--line); border-radius: 16px; padding: 18px; position:relative; }
+.lb-step .n { width:30px; height:30px; border-radius:9px; background: color-mix(in srgb, var(--accent) 12%, var(--surf)); color: var(--accent);
+  font-weight:800; display:flex; align-items:center; justify-content:center; margin-bottom: 12px; }
+.lb-step b { display:block; color: var(--ink); margin-bottom: 4px; }
+.lb-step span { color: var(--muted); font-size:.88rem; line-height:1.5; }
+.lb-feats { display:grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.lb-feat { border-radius: 16px; padding: 22px; background: var(--surf); border:1px solid var(--line); }
+.lb-feat .ic { width:40px; height:40px; border-radius:12px; background: var(--accent); color:#fff; display:flex; align-items:center; justify-content:center;
+  font-weight:800; margin-bottom: 14px; font-size: 1.05rem; }
+.lb-feat b { display:block; font-size:1.02rem; color: var(--ink); margin-bottom: 6px; }
+.lb-feat span { color: var(--muted); line-height:1.55; font-size:.92rem; }
+.lb-cmp { width:100%; border-collapse: separate; border-spacing:0; border:1px solid var(--line); border-radius:16px; overflow:hidden; background: var(--surf); font-size:.92rem; }
+.lb-cmp th, .lb-cmp td { padding: 12px 14px; text-align:center; border-bottom:1px solid var(--line); color: var(--ink); }
+.lb-cmp th:first-child, .lb-cmp td:first-child { text-align:left; }
+.lb-cmp thead th { background: color-mix(in srgb, var(--accent) 6%, var(--surf)); font-weight:700; }
+.lb-cmp td.us, .lb-cmp th.us { background: color-mix(in srgb, var(--accent) 10%, var(--surf)); font-weight:700; color: var(--accent); }
+.lb-cmp tr:last-child td { border-bottom:0; }
+.lb-cmp .y { display:inline-flex; width:24px; height:24px; border-radius:50%; background: var(--accent); color:#fff; align-items:center; justify-content:center; font-weight:800; font-size:.8rem; }
+.lb-cmp .p { font-size:.75rem; font-weight:600; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, var(--surf)); padding:3px 9px; border-radius:99px; }
+.lb-cmp .n { color: color-mix(in srgb, var(--muted) 60%, var(--surf)); }
+.lb-trust { display:grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.lb-trust div { border-radius:16px; padding: 20px; background: var(--deep); color:#fff; }
+.lb-trust .v { font-family: var(--font-d); font-size: 1.9rem; font-weight: 750; }
+.lb-trust .l { font-size:.86rem; opacity:.85; line-height:1.45; margin-top:4px; }
+.lb-priv { display:grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.lb-priv div { border:1px solid var(--line); border-radius:16px; padding: 20px; background: var(--surf); color: var(--ink); line-height:1.6; }
+.lb-foot { margin: 56px 0 10px; padding-top: 18px; border-top:1px solid var(--line); color: var(--muted); font-size:.84rem; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.lb-cta-note { color: var(--muted); font-size:.85rem; margin-top: 6px; }
+@media (max-width: 900px) {
+  .lb-hero { grid-template-columns: 1fr; padding: 34px 26px; } .lb-art { display:none; }
+  .lb-hero h1 { font-size: 2.2rem !important; } .lb-stats, .lb-feats, .lb-priv { grid-template-columns: 1fr; }
+  .lb-steps, .lb-trust { grid-template-columns: 1fr 1fr; } }
+</style>
+"""
+
+LOBBY_ART = """
+<svg viewBox="0 0 420 330" xmlns="http://www.w3.org/2000/svg">
+  <defs><linearGradient id="g1" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="1" stop-color="#ffffff" stop-opacity=".82"/></linearGradient></defs>
+  <rect x="40" y="38" width="330" height="236" rx="18" fill="url(#g1)"/>
+  <rect x="40" y="38" width="330" height="34" rx="18" fill="#ffffff"/>
+  <circle cx="62" cy="55" r="5" fill="#FF6B6B"/><circle cx="78" cy="55" r="5" fill="#FFC857"/><circle cx="94" cy="55" r="5" fill="#4CD3A5"/>
+  <path d="M70 232 C110 232 122 120 165 104 C208 120 220 232 262 232" fill="none" stroke="ACC" stroke-width="4" stroke-linecap="round"/>
+  <path d="M70 232 C110 232 122 120 165 104 C208 120 220 232 262 232 Z" fill="ACC" fill-opacity=".10"/>
+  <line x1="165" y1="104" x2="165" y2="232" stroke="ACC" stroke-dasharray="4 4" stroke-width="1.6"/>
+  <g fill="DEEP" fill-opacity=".85"><rect x="286" y="190" width="16" height="42" rx="4"/><rect x="308" y="160" width="16" height="72" rx="4"/><rect x="330" y="128" width="16" height="104" rx="4"/></g>
+  <line x1="62" y1="234" x2="352" y2="234" stroke="#c9d2e0" stroke-width="2"/>
+  <circle cx="300" cy="96" r="30" fill="none" stroke="DEEP" stroke-width="7"/><line x1="321" y1="117" x2="344" y2="140" stroke="DEEP" stroke-width="9" stroke-linecap="round"/>
+  <path d="M287 96 l9 9 l17 -19" fill="none" stroke="ACC" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="#ffffff"><path d="M24 120 l4 10 l10 4 l-10 4 l-4 10 l-4 -10 l-10 -4 l10 -4z" opacity=".9"/><path d="M392 228 l3 7 l7 3 l-7 3 l-3 7 l-3 -7 l-7 -3 l7 -3z" opacity=".7"/></g>
+</svg>"""
+
+
+def render_lobby():
+    th = THEMES[ss.theme]
+    st.markdown(LOBBY_CSS, unsafe_allow_html=True)
+    st.markdown(f"""
+<div class='lb-nav'><div class='brand'><i>S</i><div>Swift<span>Stat</span></div></div>
+<div class='meta'><span>v{C.APP_VERSION}</span><span>Capstone Design · Group 4</span><span>President University</span></div></div>
+<div class='lb-hero'>
+  <div>
+    <span class='eb'>{LB('Guided statistics for student research', 'Statistik terpandu untuk riset mahasiswa')}</span>
+    <h1>{LB('From raw data to a result you can <em>defend.</em>', 'Dari data mentah ke hasil yang bisa kamu <em>pertahankan.</em>')}</h1>
+    <p>{LB('Upload your questionnaire or experiment file. SwiftStat finds data problems, asks what you want to compare, picks a test whose assumptions hold, explains the result in plain words and writes the APA paragraph — with every step on record for your supervisor.',
+           'Upload file kuesioner atau eksperimenmu. SwiftStat menemukan masalah data, menanyakan apa yang ingin kamu bandingkan, memilih uji yang asumsinya terpenuhi, menjelaskan hasilnya dengan bahasa sederhana dan menulis paragraf APA — setiap langkah tercatat untuk dosen pembimbing.')}</p>
+    <div class='lb-badges'>
+      <span><b>45/45</b> {LB('statistics verified', 'statistik terverifikasi')}</span>
+      <span><b>31/31</b> {LB('advisor rules passed', 'aturan advisor lolos')}</span>
+      <span><b>6</b> {LB('languages', 'bahasa')}</span>
+      <span><b>Rp 0</b> · {LB('no account, no install', 'tanpa akun, tanpa instal')}</span>
+    </div>
+  </div>
+  <div class='lb-art'>{LOBBY_ART.replace('ACC', th['accent']).replace('DEEP', th['deep'])}
+    <div class='lb-chip' style='left:0;top:34px'><i>✓</i>Welch t-test · {LB('assumptions met', 'asumsi terpenuhi')}</div>
+    <div class='lb-chip c2' style='right:4px;top:206px'><i>α</i>Cronbach's α = .757</div>
+    <div class='lb-chip c3' style='left:26px;bottom:6px'><i>!</i>{LB('3 data issues found — you decide', '3 masalah data — kamu yang putuskan')}</div>
+  </div>
+</div>""", unsafe_allow_html=True)
+
+    st.write("")
+    b1, b2, b3 = st.columns([1.1, 1.1, 2.4])
+    if b1.button(LB("Start my analysis", "Mulai analisis"), type="primary", icon=":material/rocket_launch:", use_container_width=True, key="lb_start"):
+        go_to("upload")
+    if b2.button(LB("Try with demo data", "Coba dengan data demo"), icon=":material/play_arrow:", use_container_width=True, key="lb_demo"):
+        ss.file_bytes, ss.file_name, ss.raw = sample_csv_bytes(), "swiftstat_demo_students.csv", None
+        go_to("upload")
+    b3.markdown(f"<div class='lb-cta-note'>{LB('Takes about 10 minutes. Your file stays in this session only.', 'Sekitar 10 menit. File kamu hanya ada di sesi ini.')}</div>",
+                unsafe_allow_html=True)
+    lang = b3.selectbox(t("language"), LANG_KEYS, index=LANG_KEYS.index(ss.lang), format_func=lambda k: LANGS[k],
+                        key="lb_lang", label_visibility="collapsed")
+    if lang != ss.lang:
+        ss.lang = lang
+        st.rerun()
+
+    steps = [
+        (LB("Upload", "Upload"), LB("CSV or Excel, up to 10,000 × 50. Delimiter, header and sheet detected.", "CSV atau Excel, hingga 10.000 × 50. Delimiter, header dan sheet terdeteksi.")),
+        (LB("Variables", "Variabel"), LB("Every column typed — numeric, Likert, category, ID — with the reason shown.", "Setiap kolom diberi tipe — numerik, Likert, kategori, ID — beserta alasannya.")),
+        (LB("Data quality", "Kualitas data"), LB("Missing values, typos, outliers, duplicates. Nothing changes without your OK.", "Missing, typo, outlier, duplikat. Tidak ada yang berubah tanpa persetujuanmu.")),
+        (LB("Explore", "Eksplorasi"), LB("Descriptives and charts chosen for each variable type.", "Statistik deskriptif dan grafik sesuai tipe variabel.")),
+        (LB("Reliability", "Reliabilitas"), LB("Cronbach's α per scale and item validity against the r-table.", "Cronbach's α per skala dan validitas item terhadap r-tabel.")),
+        (LB("Smart insights", "Insight otomatis"), LB("Every pair scanned, Holm-corrected so chance findings drop out.", "Semua pasangan dipindai, dikoreksi Holm agar temuan kebetulan tersaring.")),
+        (LB("Analyse", "Analisis"), LB("Recommended test with decision path, assumption checks and effect size.", "Uji yang direkomendasikan dengan jalur keputusan, cek asumsi dan effect size.")),
+        (LB("Report", "Laporan"), LB("One PDF: data changes, analyses, explanations and the R code to reproduce them.", "Satu PDF: perubahan data, analisis, penjelasan dan kode R untuk mereproduksinya.")),
+    ]
+    feats = [
+        ("1", LB("Clean data, with consent", "Data bersih, dengan persetujuan"), LB("Issues are found automatically, previewed row by row and logged. Typos are never merged in bulk.", "Masalah ditemukan otomatis, dipratinjau per baris dan dicatat. Typo tidak pernah digabung massal.")),
+        ("2", LB("The right test, explained", "Uji yang tepat, dijelaskan"), LB("Rule-based advisor: question first, then assumptions. You see why each test was chosen.", "Advisor berbasis aturan: pertanyaan dulu, lalu asumsi. Kamu lihat alasan tiap uji dipilih.")),
+        ("3", LB("No silent switches", "Tidak ada ganti diam-diam"), LB("If a fallback test would answer a different question (means → ranks), SwiftStat tells you first.", "Jika uji pengganti menjawab pertanyaan berbeda (rata-rata → peringkat), SwiftStat memberi tahu dulu.")),
+        ("4", LB("Write-up ready", "Siap ditulis"), LB("Five-part plain-language explanation and an APA results paragraph for every analysis.", "Penjelasan lima bagian dan paragraf hasil format APA untuk setiap analisis.")),
+        ("5", LB("Supervisor-proof", "Siap dicek dosen"), LB("Transparency record with the equivalent R call — any result can be reproduced outside SwiftStat.", "Transparency record dengan perintah R setara — hasil bisa direproduksi di luar SwiftStat.")),
+        ("6", LB("Plan before you collect", "Rencanakan sebelum ambil data"), LB("Sample-size planner (t, r, ANOVA, χ², regression, Slovin) and a guide to every test.", "Kalkulator ukuran sampel (t, r, ANOVA, χ², regresi, Slovin) dan panduan setiap uji.")),
+    ]
+    yes, no, part = "<span class='y'>✓</span>", "<span class='n'>—</span>", "<span class='p'>" + LB("partly", "sebagian") + "</span>"
+    cmp_rows = [
+        (LB("Checks your data and logs every change", "Cek data dan catat setiap perubahan"), no, part, no, part, yes),
+        (LB("Recommends a test from your question and data", "Rekomendasi uji dari pertanyaan dan data"), no, no, no, part, yes),
+        (LB("Warns when a test changes the hypothesis", "Peringatan jika uji mengubah hipotesis"), no, no, no, no, yes),
+        (LB("Plain-language explanation + APA paragraph", "Penjelasan sederhana + paragraf APA"), no, part, part, yes, yes),
+        (LB("Rule-based and reproducible", "Berbasis aturan dan bisa direproduksi"), part, yes, yes, no, yes),
+        (LB("Free, browser, no install", "Gratis, di browser, tanpa instal"), no, no, part, part, yes),
+    ]
+    st.markdown(f"""
+<div class='lb-sec'><div class='k'>{LB('Why it exists', 'Kenapa SwiftStat dibuat')}</div>
+<h2>{LB('Students do the statistics alone.', 'Mahasiswa mengerjakan statistik sendirian.')}</h2>
+<div class='sub'>{LB('We interviewed students and surveyed those who analyse their own thesis and coursework data. The same three problems kept coming back.', 'Kami mewawancarai dan menyurvei mahasiswa yang menganalisis data skripsi dan tugasnya sendiri. Tiga masalah yang sama terus muncul.')}</div>
+<div class='lb-stats'>
+ <div class='lb-stat'><div class='v'>9<small>/10</small></div><div class='l'>{LB('were unsure which statistical test to use', 'bingung memilih uji statistik yang tepat')}</div></div>
+ <div class='lb-stat'><div class='v'>9<small>/10</small></div><div class='l'>{LB('found results hard to interpret and report', 'kesulitan menafsirkan dan melaporkan hasil')}</div></div>
+ <div class='lb-stat'><div class='v'>7<small>/10</small></div><div class='l'>{LB('named data preparation as the hardest or most frequent problem', 'menyebut persiapan data sebagai masalah tersulit atau tersering')}</div></div>
+</div><div class='lb-src'>{LB('Source: SwiftStat stakeholder questionnaire (n = 10) and five interviews, Sep 2026. Small sample — direction, not prevalence.', 'Sumber: kuesioner pemangku kepentingan SwiftStat (n = 10) dan lima wawancara, Sep 2026. Sampel kecil — menunjukkan arah, bukan prevalensi.')}</div></div>
+
+<div class='lb-sec'><div class='k'>{LB('How it works', 'Cara kerja')}</div>
+<h2>{LB('Eight steps. One decision at a time.', 'Delapan langkah. Satu keputusan setiap kali.')}</h2>
+<div class='sub'>{LB('Each step asks one question, shows why it suggests what it suggests, and never moves on without you.', 'Setiap langkah menanyakan satu hal, menunjukkan alasan sarannya, dan tidak lanjut tanpa kamu.')}</div>
+<div class='lb-steps'>""" + "".join(f"<div class='lb-step'><div class='n'>{i}</div><b>{a}</b><span>{b}</span></div>" for i, (a, b) in enumerate(steps, 1)) + f"""</div></div>
+
+<div class='lb-sec'><div class='k'>{LB('What makes it different', 'Apa bedanya')}</div>
+<h2>{LB('Smart where it helps. Transparent everywhere.', 'Pintar di tempat yang perlu. Transparan di semua tempat.')}</h2>
+<div class='lb-feats'>""" + "".join(f"<div class='lb-feat'><div class='ic'>{n}</div><b>{a}</b><span>{b}</span></div>" for n, a, b in feats) + f"""</div></div>
+
+<div class='lb-sec'><div class='k'>{LB('Compared with what students use today', 'Dibanding yang dipakai mahasiswa sekarang')}</div>
+<h2>{LB('It fills the gap the others leave.', 'Mengisi celah yang ditinggalkan yang lain.')}</h2>
+<table class='lb-cmp'><thead><tr><th></th><th>Excel</th><th>SPSS</th><th>JASP / jamovi</th><th>{LB('AI chat', 'Chat AI')}</th><th class='us'>SwiftStat</th></tr></thead><tbody>
+""" + "".join(f"<tr><td>{r[0]}</td><td>{r[1]}</td><td>{r[2]}</td><td>{r[3]}</td><td>{r[4]}</td><td class='us'>{r[5]}</td></tr>" for r in cmp_rows) + f"""
+</tbody></table><div class='lb-src'>{LB('“Partly” = only on request or only in some versions.', '“Sebagian” = hanya jika diminta atau hanya di sebagian versi.')} {LB('Based on the team’s benchmark of five tools (Capstone report, Table 2.4).', 'Berdasarkan benchmark lima alat oleh tim (laporan Capstone, Tabel 2.4).')}</div></div>
+
+<div class='lb-sec'><div class='k'>{LB('Verified, not just claimed', 'Terverifikasi, bukan sekadar klaim')}</div>
+<h2>{LB('Numbers you can trust.', 'Angka yang bisa dipercaya.')}</h2>
+<div class='lb-trust'>
+ <div><div class='v'>45/45</div><div class='l'>{LB('statistics match an independent exact reference (max error 1.7 × 10⁻¹³)', 'statistik cocok dengan referensi eksak independen (galat maks 1,7 × 10⁻¹³)')}</div></div>
+ <div><div class='v'>31/31</div><div class='l'>{LB('method-advisor decision cases follow the written rules', 'kasus keputusan advisor mengikuti aturan tertulis')}</div></div>
+ <div><div class='v'>4.2–6.0%</div><div class='l'>{LB('false-positive rate of the advisor’s decisions vs nominal 5% (simulation)', 'tingkat positif palsu keputusan advisor vs nominal 5% (simulasi)')}</div></div>
+ <div><div class='v'>14/14</div><div class='l'>{LB('values identical to an independent run on a 60-respondent survey file', 'nilai identik dengan perhitungan independen pada file survei 60 responden')}</div></div>
+</div></div>
+
+<div class='lb-sec'><div class='k'>{LB('Privacy', 'Privasi')}</div>
+<h2>{LB('Your data is yours.', 'Datamu milikmu.')}</h2>
+<div class='lb-priv'>
+ <div><b>{LB('Session-only', 'Hanya selama sesi')}</b><br>{LB('Files are processed in memory for your session and never written to disk or sent to other services. They are removed when you close the tab, press “Clear my data”, or after 30 idle minutes.', 'File diproses di memori selama sesimu dan tidak pernah ditulis ke disk atau dikirim ke layanan lain. File dihapus saat tab ditutup, menekan “Hapus data”, atau setelah 30 menit tidak aktif.')}</div>
+ <div><b>{LB('No account, no tracking', 'Tanpa akun, tanpa pelacakan')}</b><br>{LB('No sign-up and usage statistics switched off. Please do not upload names, phone numbers or student IDs — SwiftStat does not need them.', 'Tanpa daftar dan statistik penggunaan dimatikan. Jangan upload nama, nomor HP atau NIM — SwiftStat tidak membutuhkannya.')}</div>
+</div></div>
+
+<div class='lb-foot'><span>SwiftStat v{C.APP_VERSION} · Capstone Design Group 4 · Industrial Engineering, President University</span>
+<span>Andhika · Al Razi · Bella · Chisya · Helena · Yuliana — {LB('Lecturer', 'Dosen')}: Johan Krisnanto Runtuk, Ph.D.</span></div>
+""", unsafe_allow_html=True)
+    if st.button(LB("Start my analysis", "Mulai analisis") + " →", type="primary", key="lb_start2"):
+        go_to("upload")
+
+
+if step == "lobby":
+    render_lobby()
+
+elif step == "upload":
     st.markdown(f"<div class='ss-eyebrow'>{t('step_of', n=1, total=8)}</div><div class='ss-title' style='font-size:1.5rem'>{t('start_title')}</div>",
                 unsafe_allow_html=True)
     c1, c2 = st.columns([3, 2], gap="large")
@@ -3744,8 +3966,33 @@ elif step == "reliability":
     need_types()
     td = typed()
     cand = [c for c in cols_of("ordinal", "numeric") if pd.api.types.is_numeric_dtype(td[c])]
-    default = [c for c in cand if types_map()[c] == "ordinal"][:8]
-    items = st.multiselect(t("rel_items"), cand, default=default)
+    # v0.6.3: group Likert items into scales by their common name prefix (KP1..KP4 -> "KP")
+    groups = {}
+    for c_ in cand:
+        if types_map()[c_] != "ordinal":
+            continue
+        m_ = re.match(r"^(.*?)[\s_.\-]*\d+$", str(c_))
+        if m_ and m_.group(1):
+            groups.setdefault(m_.group(1), []).append(c_)
+    groups = {g: v for g, v in groups.items() if len(v) >= 2}
+    if groups:
+        rows_ = []
+        for g, its in groups.items():
+            s_, tb_ = REL.item_analysis(td[its], ss.alpha, True, ss.lang)
+            vc_ = tb_.columns[5]
+            nbad = int(tb_[vc_].astype(str).str.startswith(("Not", "Tidak")).sum())
+            rows_.append({t("rel_scale_col"): g, t("rel_items_n"): len(its), "Cronbach's α": round(s_["alpha"], 3),
+                          t("rel_label_col"): s_["label"], t("rel_valid_col"): f"{len(its) - nbad}/{len(its)}"})
+        st.markdown(f"**{t('rel_overview')}**")
+        show_df(pd.DataFrame(rows_), hide_index=True)
+        opts_ = list(groups) + ["__custom__"]
+        grp = st.radio(t("rel_scale"), opts_, horizontal=True,
+                       format_func=lambda g: t("rel_custom") if g == "__custom__" else f"{g} ({len(groups[g])})")
+        default = groups[grp] if grp != "__custom__" else []
+        items = st.multiselect(t("rel_items"), cand, default=default, key=f"rel_items_{grp}")
+    else:
+        default = [c for c in cand if types_map()[c] == "ordinal"][:8]
+        items = st.multiselect(t("rel_items"), cand, default=default)
     c1, c2 = st.columns(2)
     method = c1.radio(t("rel_method"), ["corrected", "uncorrected"],
                       format_func=lambda v: t("rel_corrected") if v == "corrected" else t("rel_uncorrected"))
